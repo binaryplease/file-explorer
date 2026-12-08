@@ -169,17 +169,6 @@ export function createFilesystemRoutes(options: {
   }
 
   return new Elysia()
-    // The launch guard for `POST /api/fs/open`, run on the raw request before
-    // Elysia parses or validates the body: a route-level `beforeHandle` runs
-    // after validation, so a refused content type would answer 422 instead of
-    // 415, and a hostile body would be parsed first.
-    .onRequest(({ request, set }) => {
-      if (request.method !== 'POST' || new URL(request.url).pathname !== '/api/fs/open') return
-      const refusal = launchRequestGuard.refusalFor(request)
-      if (refusal === null) return
-      set.status = refusal.statusCode
-      return { error: refusal.message }
-    })
     .get(
       '/api/fs/list',
       async ({ query, status, set }) => {
@@ -377,6 +366,15 @@ export function createFilesystemRoutes(options: {
         return { opened: true, path: result.relativePath, kind: result.kind }
       },
       {
+        // The launch guard, attached to this route rather than to a URL string,
+        // so it covers every path Elysia dispatches here — `/api/fs/open/` with
+        // a trailing slash included. `transform` runs before body validation; a
+        // `beforeHandle` would run after it and answer 422 instead of 415 for a
+        // `text/plain` body.
+        transform: ({ request, status }) => {
+          const refusal = launchRequestGuard.refusalFor(request)
+          if (refusal !== null) throw status(refusal.statusCode, { error: refusal.message })
+        },
         body: OpenEntryRequestSchema,
         response: {
           200: OpenEntryResultSchema,

@@ -503,6 +503,50 @@ describe('POST /api/fs/open', () => {
     expect(launchedPaths).toEqual([])
   })
 
+  // Elysia matches `/api/fs/open/` to the same handler, so the guard has to
+  // hold there too — the bypass the re-verify found.
+  test('refuses a cross-site urlencoded form sent to the trailing-slash path with 415', async () => {
+    launchedPaths = []
+    const response = await createOpenApplication(recordingLaunch, { confine: false }).handle(
+      new Request('http://localhost:3000/api/fs/open/', {
+        method: 'POST',
+        headers: { ...crossSiteHeaders, 'content-type': 'application/x-www-form-urlencoded' },
+        body: 'path=%2Ftmp',
+      }),
+    )
+    expect(response.status).toBe(415)
+    expect(launchedPaths).toEqual([])
+  })
+
+  test('refuses JSON from a foreign Origin sent to the trailing-slash path with 403', async () => {
+    launchedPaths = []
+    const response = await createOpenApplication(recordingLaunch, { confine: false }).handle(
+      new Request('http://localhost:3000/api/fs/open/', {
+        method: 'POST',
+        headers: { ...crossSiteHeaders, 'content-type': 'application/json' },
+        body: JSON.stringify({ path: '/tmp' }),
+      }),
+    )
+    expect(response.status).toBe(403)
+    expect(launchedPaths).toEqual([])
+  })
+
+  test('refuses every path variant Elysia routes to the handler', async () => {
+    const application = createOpenApplication(recordingLaunch, { confine: false })
+    for (const requestPath of ['/api/fs/open', '/api/fs/open/', '/api/fs/open?x=1', '/api/fs/./open']) {
+      launchedPaths = []
+      const response = await application.handle(
+        new Request(`http://localhost:3000${requestPath}`, {
+          method: 'POST',
+          headers: { ...crossSiteHeaders, 'content-type': 'application/x-www-form-urlencoded' },
+          body: 'path=%2Ftmp',
+        }),
+      )
+      expect(response.status).not.toBe(200)
+      expect(launchedPaths).toEqual([])
+    }
+  })
+
   test('refuses a cross-site multipart form with 415', async () => {
     launchedPaths = []
     const formData = new FormData()
