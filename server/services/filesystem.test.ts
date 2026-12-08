@@ -87,8 +87,14 @@ describe('symlink-escape confinement', () => {
   })
 
   test('refuses to open a file through a symlink leaving the root', async () => {
-    const result = await filesystemService.openFile('escaping-file')
+    const launchedPaths: string[] = []
+    const recordingService = createFilesystemService({
+      rootAbsolutePath: servedRoot,
+      launchDefaultApplication: (targetAbsolutePath) => launchedPaths.push(targetAbsolutePath),
+    })
+    const result = await recordingService.openEntry('escaping-file')
     expect(result).toEqual({ ok: false, reason: 'symlink-escapes-root' })
+    expect(launchedPaths).toEqual([])
   })
 
   test('still serves a file reached through a symlink that stays inside the root', async () => {
@@ -239,10 +245,9 @@ describe('unconfined mode — the root is a display anchor, not a boundary', () 
   })
 
   test('resolves a file for opening through a symlink leaving the root', async () => {
-    // openFile spawns the OS launcher, which a test must not do. It resolves
-    // through resolveFile first, so the escape verdict is observable there —
-    // and the escaping *directory* still answers not-a-file, the honest kind
-    // verdict that confinement had to withhold.
+    // resolveFile serves bytes, so the escaping *directory* still answers
+    // not-a-file, the honest kind verdict that confinement had to withhold.
+    // Opening it is covered under `openEntry` below.
     const result = await unconfinedService.resolveFile('escaping-directory')
     expect(result).toEqual({ ok: false, reason: 'not-a-file' })
   })
@@ -531,5 +536,120 @@ describe('gitignore rules apply to an escaping symlink row', () => {
     if (!result.ok) throw new Error(`listing failed: ${result.reason}`)
     const ignoreFile = result.listing.entries.find((entry) => entry.name === '.gitignore')!
     expect(ignoreFile.isGitignored).toBe(false)
+  })
+})
+
+// `openEntry` hands one resolved entry to the OS launcher. The launcher is
+// replaced by a recorder, so no test here starts a real application; what is
+// asserted is exactly which absolute path would have been launched, and that a
+// refused request launches nothing.
+describe('openEntry', () => {
+  let launchedPaths: string[]
+  let confinedOpener: ReturnType<typeof createFilesystemService>
+  let unconfinedOpener: ReturnType<typeof createFilesystemService>
+
+  beforeAll(async () => {
+    launchedPaths = []
+    const recordLaunch = (targetAbsolutePath: string) => {
+      launchedPaths.push(targetAbsolutePath)
+    }
+    confinedOpener = createFilesystemService({
+      rootAbsolutePath: servedRoot,
+      launchDefaultApplication: recordLaunch,
+    })
+    unconfinedOpener = createFilesystemService({
+      rootAbsolutePath: servedRoot,
+      confine: false,
+      launchDefaultApplication: recordLaunch,
+    })
+    // A FIFO is neither a file nor a directory, so it has nothing to open with.
+    Bun.spawnSync(['mkfifo', join(servedRoot, 'inside', 'pipe')])
+  })
+
+  function takeLaunchedPaths(): string[] {
+    const taken = launchedPaths
+    launchedPaths = []
+    return taken
+  }
+
+  test('opens a directory inside the root and says it was a directory', async () => {
+    const result = await confinedOpener.openEntry('inside')
+    expect(result).toEqual({ ok: true, relativePath: 'inside', kind: 'directory' })
+    expect(takeLaunchedPaths()).toEqual([join(servedRoot, 'inside')])
+  })
+
+  test('opens the served root itself as a directory', async () => {
+    const result = await confinedOpener.openEntry('')
+    expect(result).toEqual({ ok: true, relativePath: '', kind: 'directory' })
+    expect(takeLaunchedPaths()).toEqual([servedRoot])
+  })
+
+  test('opens a file inside the root and says it was a file', async () => {
+    const result = await confinedOpener.openEntry('inside/contained.txt')
+    expect(result).toEqual({ ok: true, relativePath: 'inside/contained.txt', kind: 'file' })
+    expect(takeLaunchedPaths()).toEqual([join(servedRoot, 'inside', 'contained.txt')])
+  })
+
+  test('opens a directory reached through a symlink that stays inside the root', async () => {
+    const result = await confinedOpener.openEntry('contained-link')
+    expect(result).toEqual({ ok: true, relativePath: 'contained-link', kind: 'directory' })
+    expect(takeLaunchedPaths()).toEqual([join(servedRoot, 'contained-link')])
+  })
+
+  test('refuses a directory outside the root and launches nothing', async () => {
+    const result = await confinedOpener.openEntry('../outside')
+    expect(result).toEqual({ ok: false, reason: 'outside-root' })
+    expect(takeLaunchedPaths()).toEqual([])
+  })
+
+  test('refuses an absolute path outside the root and launches nothing', async () => {
+    const result = await confinedOpener.openEntry(outsideDirectory)
+    expect(result).toEqual({ ok: false, reason: 'outside-root' })
+    expect(takeLaunchedPaths()).toEqual([])
+  })
+
+  test('refuses a symlink to a directory leaving the root and launches nothing', async () => {
+    const result = await confinedOpener.openEntry('escaping-directory')
+    expect(result).toEqual({ ok: false, reason: 'symlink-escapes-root' })
+    expect(takeLaunchedPaths()).toEqual([])
+  })
+
+  test('refuses a path inside a symlink leaving the root and launches nothing', async () => {
+    const result = await confinedOpener.openEntry('escaping-directory/secret.txt')
+    expect(result).toEqual({ ok: false, reason: 'symlink-escapes-root' })
+    expect(takeLaunchedPaths()).toEqual([])
+  })
+
+  test('reports a missing entry as not-found', async () => {
+    const result = await confinedOpener.openEntry('inside/vanished')
+    expect(result).toEqual({ ok: false, reason: 'not-found' })
+    expect(takeLaunchedPaths()).toEqual([])
+  })
+
+  test('refuses an entry that is neither a file nor a directory', async () => {
+    const result = await confinedOpener.openEntry('inside/pipe')
+    expect(result).toEqual({ ok: false, reason: 'not-openable' })
+    expect(takeLaunchedPaths()).toEqual([])
+  })
+
+  test('unconfined, opens the directory an escaping symlink points to', async () => {
+    const result = await unconfinedOpener.openEntry('escaping-directory')
+    expect(result).toEqual({ ok: true, relativePath: 'escaping-directory', kind: 'directory' })
+    expect(takeLaunchedPaths()).toEqual([join(servedRoot, 'escaping-directory')])
+  })
+
+  test('a launcher that cannot be spawned fails with its own message', async () => {
+    const failingOpener = createFilesystemService({
+      rootAbsolutePath: servedRoot,
+      launchDefaultApplication: () => {
+        throw new Error('Executable not found in $PATH: "xdg-open"')
+      },
+    })
+    const result = await failingOpener.openEntry('inside')
+    expect(result).toEqual({
+      ok: false,
+      reason: 'open-failed',
+      launcherMessage: 'Executable not found in $PATH: "xdg-open"',
+    })
   })
 })

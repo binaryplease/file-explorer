@@ -2,10 +2,10 @@ import {
   DirectoryChildCountsSchema,
   DirectoryListingSchema,
   FilesystemErrorSchema,
-  OpenFileResultSchema,
+  OpenEntryResultSchema,
   type DirectoryChildCounts,
   type DirectoryListing,
-  type OpenFileResult,
+  type OpenEntryResult,
 } from '../../shared/filesystem.schema'
 import { PreviewSchema, type Preview } from '../../shared/preview.schema'
 import { SearchSubtreeResultSchema, type SearchSubtreeResult } from '../../shared/search.schema'
@@ -30,20 +30,22 @@ async function parseErrorResponse(response: Response, fallbackLabel: string): Pr
   )
 }
 
-// "Opening" a file asks the server to hand it to the OS default application on
-// the host machine (a local-only, loopback tool, so that's the user's own
-// machine) — the desktop double-click gesture, not an in-browser navigation.
-export async function openFileWithDefaultApplication(
+// "Opening" an entry asks the server to hand it to the OS launcher on the host
+// machine (a local-only, loopback tool, so that's the user's own machine): a
+// file goes to its default application, a directory to the file manager — the
+// desktop double-click gesture, not an in-browser navigation. A refusal or a
+// missing launcher rejects with the server's reason.
+export async function openEntryWithDefaultApplication(
   baseUrl: string,
   relativePath: string,
-): Promise<OpenFileResult> {
+): Promise<OpenEntryResult> {
   const response = await fetch(withApiBase(baseUrl, '/api/fs/open'), {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ path: relativePath }),
   })
   if (!response.ok) return parseErrorResponse(response, 'open')
-  return OpenFileResultSchema.parse(await response.json())
+  return OpenEntryResultSchema.parse(await response.json())
 }
 
 export async function fetchDirectoryListing(

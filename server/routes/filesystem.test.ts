@@ -365,3 +365,99 @@ describe('GET /api/fs/child-counts', () => {
     expect((await requestChildCounts('not-a-directory.txt')).status).toBe(400)
   })
 })
+
+// The route that spawns a process from an unauthenticated request. The launcher
+// is a recorder, so these assertions cover the HTTP shape and the confinement
+// answers without starting a real application.
+describe('POST /api/fs/open', () => {
+  let openRoot: string
+  let outsideOfOpenRoot: string
+  let launchedPaths: string[]
+  let openApplication: ReturnType<typeof createOpenApplication>
+
+  function createOpenApplication(launchDefaultApplication: (targetAbsolutePath: string) => void) {
+    return new Elysia().use(
+      createFilesystemRoutes({
+        filesystemService: createFilesystemService({
+          rootAbsolutePath: openRoot,
+          launchDefaultApplication,
+        }),
+      }),
+    )
+  }
+
+  beforeAll(async () => {
+    const scratchDirectory = await realpath(await mkdtemp(join(tmpdir(), 'bfe-open-')))
+    openRoot = join(scratchDirectory, 'served')
+    outsideOfOpenRoot = join(scratchDirectory, 'outside')
+    await mkdir(join(openRoot, 'folder'), { recursive: true })
+    await mkdir(outsideOfOpenRoot, { recursive: true })
+    await writeFile(join(openRoot, 'folder', 'note.txt'), 'note')
+    await symlink(outsideOfOpenRoot, join(openRoot, 'escaping-folder'))
+    launchedPaths = []
+    openApplication = createOpenApplication((targetAbsolutePath) => {
+      launchedPaths.push(targetAbsolutePath)
+    })
+  })
+
+  afterAll(async () => {
+    await rm(join(openRoot, '..'), { recursive: true, force: true })
+  })
+
+  function requestOpen(
+    application: ReturnType<typeof createOpenApplication>,
+    requestedPath: string,
+  ): Promise<Response> {
+    return application.handle(
+      new Request('http://localhost/api/fs/open', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ path: requestedPath }),
+      }),
+    )
+  }
+
+  test('opens a directory inside the root', async () => {
+    launchedPaths = []
+    const response = await requestOpen(openApplication, 'folder')
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ opened: true, path: 'folder', kind: 'directory' })
+    expect(launchedPaths).toEqual([join(openRoot, 'folder')])
+  })
+
+  test('opens a file inside the root', async () => {
+    launchedPaths = []
+    const response = await requestOpen(openApplication, 'folder/note.txt')
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ opened: true, path: 'folder/note.txt', kind: 'file' })
+    expect(launchedPaths).toEqual([join(openRoot, 'folder', 'note.txt')])
+  })
+
+  test('refuses a directory outside the root with 400', async () => {
+    launchedPaths = []
+    const response = await requestOpen(openApplication, '../outside')
+    expect(response.status).toBe(400)
+    expect((await response.json()).error).toContain('escapes the served root')
+    expect(launchedPaths).toEqual([])
+  })
+
+  test('refuses a symlink to a directory leaving the root with 403', async () => {
+    launchedPaths = []
+    const response = await requestOpen(openApplication, 'escaping-folder')
+    expect(response.status).toBe(403)
+    expect((await response.json()).error).toContain('symlink pointing outside the served root')
+    expect(launchedPaths).toEqual([])
+  })
+
+  test('a launcher that cannot be spawned answers 500 with its reason', async () => {
+    const failingApplication = createOpenApplication(() => {
+      throw new Error('Executable not found in $PATH: "xdg-open"')
+    })
+    const response = await requestOpen(failingApplication, 'folder')
+    expect(response.status).toBe(500)
+    expect((await response.json()).error).toBe(
+      'failed to open with the default application: folder ' +
+        '(Executable not found in $PATH: "xdg-open")',
+    )
+  })
+})

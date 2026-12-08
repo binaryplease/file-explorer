@@ -14,6 +14,27 @@ break that check for the sake of a filename convention.
 
 ## Unreleased
 
+- **The right-click menu offers "Open file" and "Open folder".** On a file row
+  the context menu's first item is **Open file**, which opens the file with its
+  default application. On a directory row and on the tree's root line it is
+  **Open folder**, which opens that directory itself in the OS file manager.
+  Both run on the machine that runs the server: `open` on macOS, `xdg-open` on
+  Linux. `Copy path` and `Copy relative path` stay below them. An entry that
+  cannot be opened keeps the item, disabled, with the reason printed under it:
+  a symlink that points outside the served root, or a socket, FIFO, device or
+  broken link. The panel-foot notice that acknowledges a copy also acknowledges
+  an open, and a failed open shows the server's reason there for six seconds.
+  `POST /api/fs/open` now accepts a directory as well as a file: a directory
+  that used to answer 400 `not a file` now opens in the file manager. The
+  response gains `kind` (`file` or `directory`). An entry that is neither
+  answers 400, and a launcher that cannot be spawned answers 500 with the
+  spawner's message appended to `error`. Confinement is unchanged: confined, a
+  path outside the root answers 400 and a symlink escaping it answers 403, for
+  directories exactly as for files. The shared schemas are renamed from
+  `OpenFileRequestSchema`/`OpenFileResultSchema` to
+  `OpenEntryRequestSchema`/`OpenEntryResultSchema`, and the client helper from
+  `openFileWithDefaultApplication` to `openEntryWithDefaultApplication`.
+
 - **The standalone explorer fills the whole browser viewport.** It used to
   render as a centred window card capped at 1080×720, with rounded corners, a
   drop shadow, a gradient backdrop and three window dots in the title bar. That

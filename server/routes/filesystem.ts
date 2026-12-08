@@ -13,8 +13,8 @@ import {
   DirectoryListingSchema,
   FilesystemErrorSchema,
   ListDirectoryQuerySchema,
-  OpenFileRequestSchema,
-  OpenFileResultSchema,
+  OpenEntryRequestSchema,
+  OpenEntryResultSchema,
   ReadFileQuerySchema,
 } from '../../shared/filesystem.schema'
 import { SearchSubtreeQuerySchema, SearchSubtreeResultSchema } from '../../shared/search.schema'
@@ -343,22 +343,24 @@ export function createFilesystemRoutes(options: {
     .post(
       '/api/fs/open',
       async ({ body, status }) => {
-        const result = await filesystemService.openFile(body.path)
+        const result = await filesystemService.openEntry(body.path)
         if (!result.ok) {
           if (result.reason === 'open-failed') {
             return status(500, {
-              error: `failed to open with the default application: ${body.path}`,
+              error:
+                `failed to open with the default application: ${body.path} ` +
+                `(${result.launcherMessage})`,
             })
           }
           const { statusCode, message } = failureStatusAndMessage(result.reason, body.path)
           return status(statusCode, { error: message })
         }
-        return { opened: true, path: result.relativePath }
+        return { opened: true, path: result.relativePath, kind: result.kind }
       },
       {
-        body: OpenFileRequestSchema,
+        body: OpenEntryRequestSchema,
         response: {
-          200: OpenFileResultSchema,
+          200: OpenEntryResultSchema,
           400: FilesystemErrorSchema,
           403: FilesystemErrorSchema,
           404: FilesystemErrorSchema,
@@ -366,12 +368,16 @@ export function createFilesystemRoutes(options: {
         },
         detail: {
           tags: ['filesystem'],
-          summary: 'Open a file with the OS default application',
+          summary: 'Open a file or a directory with the OS launcher',
           description:
-            'Opens one file of the served filesystem with the operating system default ' +
-            'application on the machine hosting the explorer (the desktop double-click ' +
-            'gesture). The explorer is a local-only, loopback tool, so that machine is the ' +
-            `user running it. ${CONFINEMENT_NOTE} A launcher that cannot be spawned yields 500.`,
+            'Opens one entry of the served filesystem on the machine hosting the explorer: a ' +
+            'file with the operating system default application (the desktop double-click ' +
+            'gesture), a directory in the OS file manager (Finder on macOS, the desktop default ' +
+            'file manager through `xdg-open` on Linux). The response `kind` says which happened. ' +
+            'The explorer is a local-only, loopback tool, so that machine is the user running ' +
+            `it. ${CONFINEMENT_NOTE} An entry that is neither a file nor a directory (FIFO, ` +
+            'socket, device) yields 400. A launcher that cannot be spawned yields 500 with the ' +
+            "spawner's reason in `error`.",
         },
       },
     )

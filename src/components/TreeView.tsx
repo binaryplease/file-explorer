@@ -8,9 +8,16 @@ import {
   type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from 'react'
-import { IconClipboardCopy, IconCopy, IconLock } from '@tabler/icons-react'
+import {
+  IconClipboardCopy,
+  IconCopy,
+  IconExternalLink,
+  IconFolderOpen,
+  IconLock,
+} from '@tabler/icons-react'
 import {
   absoluteTreePath,
+  canonicalizeFocusPath,
   relativeTreePath,
   ROOT_LINE_PATH,
   type EntryRow,
@@ -18,6 +25,14 @@ import {
   type TreeRowModel,
 } from '../lib/tree'
 import { copyTextToClipboard } from '../lib/clipboard'
+import { openEntryWithDefaultApplication } from '../lib/api'
+import { useApiBase } from '../lib/apiBase'
+import {
+  openNoticeMessage,
+  openVerbForEntry,
+  ROOT_LINE_OPEN_VERB,
+  type OpenVerb,
+} from '../lib/openVerb'
 import { ContextMenu, type ContextMenuAnchor } from './ContextMenu'
 import { formatBytes, LARGE_FILE_THRESHOLD_BYTES } from '../lib/format'
 import {
@@ -328,7 +343,7 @@ const EntryRowView = memo(function EntryRowView({
 type TreeViewProps = {
   rootFullPath: string
   // The served root's absolute path (the display anchor), used to resolve a
-  // row's absolute and served-root-relative path for the copy-path menu. Null
+  // row's absolute and served-root-relative path for the context menu. Null
   // until the first listing lands — the menu stays inert until then.
   rootPath: string | null
   isRootLineSelected: boolean
@@ -377,46 +392,93 @@ export function TreeView({
   onToggleGitignored,
   onTogglePreview,
 }: TreeViewProps) {
+  const apiBaseUrl = useApiBase()
   const [contextMenu, setContextMenu] = useState<ContextMenuAnchor | null>(null)
-  // A short-lived confirmation that a copy landed (or didn't), so the action —
-  // which otherwise produces no visible change — acknowledges itself.
-  const [copyNotice, setCopyNotice] = useState<string | null>(null)
-  const copyNoticeTimerRef = useRef<number | null>(null)
+  // A short-lived notice that a menu action landed (or didn't), so an action
+  // that otherwise produces no visible change in the tree acknowledges itself.
+  // A failure carries its reason and stays up longer, long enough to read it.
+  const [actionNotice, setActionNotice] = useState<string | null>(null)
+  const actionNoticeTimerRef = useRef<number | null>(null)
 
-  const runCopy = useCallback((noun: string, text: string) => {
-    void copyTextToClipboard(text).then((copied) => {
-      setCopyNotice(copied ? `Copied ${noun}` : `Couldn't copy ${noun}`)
-      if (copyNoticeTimerRef.current !== null) window.clearTimeout(copyNoticeTimerRef.current)
-      copyNoticeTimerRef.current = window.setTimeout(() => setCopyNotice(null), 1800)
-    })
+  const showActionNotice = useCallback((message: string, durationMilliseconds: number) => {
+    setActionNotice(message)
+    if (actionNoticeTimerRef.current !== null) window.clearTimeout(actionNoticeTimerRef.current)
+    actionNoticeTimerRef.current = window.setTimeout(
+      () => setActionNotice(null),
+      durationMilliseconds,
+    )
   }, [])
 
-  // Build the copy-path menu for whatever was right-clicked, given its resolved
-  // absolute and served-root-relative paths. Shared by the entry rows and the
-  // root line so both offer exactly the same two verbs.
-  const openCopyMenu = useCallback(
-    (mouseEvent: ReactMouseEvent, absolutePath: string, relativePath: string) => {
+  const runCopy = useCallback(
+    (noun: string, text: string) => {
+      void copyTextToClipboard(text).then((copied) => {
+        showActionNotice(copied ? `Copied ${noun}` : `Couldn't copy ${noun}`, 1800)
+      })
+    },
+    [showActionNotice],
+  )
+
+  // Hands the entry to the OS launcher on the server's machine: a file to its
+  // default application, a folder to the file manager. The server's refusal or
+  // launcher failure comes back as the notice, so a failed open is never silent.
+  const runOpen = useCallback(
+    (openVerb: OpenVerb, wirePath: string) => {
+      openEntryWithDefaultApplication(apiBaseUrl, wirePath).then(
+        () => showActionNotice(openNoticeMessage(openVerb.noun, null), 1800),
+        (openError: unknown) => {
+          const failureReason = openError instanceof Error ? openError.message : String(openError)
+          showActionNotice(openNoticeMessage(openVerb.noun, failureReason), 6000)
+        },
+      )
+    },
+    [apiBaseUrl, showActionNotice],
+  )
+
+  // Build the menu for whatever was right-clicked: the OS open verb for that
+  // target, then its absolute and served-root-relative path copies. Shared by
+  // the entry rows and the root line so both offer the same verbs, each
+  // labelled for what it opens.
+  const openEntryMenu = useCallback(
+    (
+      mouseEvent: ReactMouseEvent,
+      target: { wirePath: string; absolutePath: string; relativePath: string; openVerb: OpenVerb },
+    ) => {
       mouseEvent.preventDefault()
+      const { wirePath, absolutePath, relativePath, openVerb } = target
       setContextMenu({
         clientX: mouseEvent.clientX,
         clientY: mouseEvent.clientY,
         items: [
           {
+            key: openVerb.key,
+            label: openVerb.label,
+            icon:
+              openVerb.noun === 'folder' ? (
+                <IconFolderOpen size={15} stroke={1.8} aria-hidden />
+              ) : (
+                <IconExternalLink size={15} stroke={1.8} aria-hidden />
+              ),
+            onSelect: () => runOpen(openVerb, wirePath),
+            disabledReason: openVerb.disabledReason,
+          },
+          {
             key: 'copy-path',
             label: 'Copy path',
             icon: <IconCopy size={15} stroke={1.8} aria-hidden />,
             onSelect: () => runCopy('path', absolutePath),
+            disabledReason: null,
           },
           {
             key: 'copy-relative-path',
             label: 'Copy relative path',
             icon: <IconClipboardCopy size={15} stroke={1.8} aria-hidden />,
             onSelect: () => runCopy('relative path', relativePath),
+            disabledReason: null,
           },
         ],
       })
     },
-    [runCopy],
+    [runCopy, runOpen],
   )
 
   const handleEntryContextMenu = useCallback(
@@ -425,9 +487,16 @@ export function TreeView({
       // first listing) there is nothing meaningful to copy.
       if (rootPath === null) return
       onSelect(row.path)
-      openCopyMenu(mouseEvent, absoluteTreePath(row.path, rootPath), relativeTreePath(row.path, rootPath))
+      openEntryMenu(mouseEvent, {
+        // A row's tree path is already its wire address: root-relative in the
+        // root, absolute above it (unconfined only).
+        wirePath: row.path,
+        absolutePath: absoluteTreePath(row.path, rootPath),
+        relativePath: relativeTreePath(row.path, rootPath),
+        openVerb: openVerbForEntry(row.entry),
+      })
     },
-    [rootPath, onSelect, openCopyMenu],
+    [rootPath, onSelect, openEntryMenu],
   )
 
   const handleRootLineContextMenu = useCallback(
@@ -435,10 +504,16 @@ export function TreeView({
       if (rootPath === null) return
       onSelect(ROOT_LINE_PATH)
       // The root line denotes the focused directory itself: its absolute path is
-      // the full breadcrumb, its relative path is that read against the anchor.
-      openCopyMenu(mouseEvent, rootFullPath, relativeTreePath(rootFullPath, rootPath))
+      // the full breadcrumb, its relative path is that read against the anchor,
+      // and its wire address is the focus path the listing was fetched by.
+      openEntryMenu(mouseEvent, {
+        wirePath: canonicalizeFocusPath(rootFullPath, rootPath),
+        absolutePath: rootFullPath,
+        relativePath: relativeTreePath(rootFullPath, rootPath),
+        openVerb: ROOT_LINE_OPEN_VERB,
+      })
     },
-    [rootPath, rootFullPath, onSelect, openCopyMenu],
+    [rootPath, rootFullPath, onSelect, openEntryMenu],
   )
 
   // Row windowing: only the rows the viewport can show (plus an overscan) are
@@ -638,15 +713,16 @@ export function TreeView({
       {contextMenu !== null && (
         <ContextMenu anchor={contextMenu} onClose={() => setContextMenu(null)} />
       )}
-      {copyNotice !== null && (
-        // A calm, transient confirmation pinned to the panel's foot — the copy
-        // produced no other visible change, so this is the acknowledgement.
+      {actionNotice !== null && (
+        // A calm, transient notice pinned to the panel's foot — copying or
+        // opening produced no other visible change, so this is the
+        // acknowledgement, and for a failure the place its reason is read.
         <div
           role="status"
-          className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center"
+          className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center px-4"
         >
-          <span className="rounded-full border border-line bg-chrome px-3 py-1 text-[11.5px] text-dim shadow-[0_10px_30px_-12px_rgba(0,0,0,0.85)]">
-            {copyNotice}
+          <span className="max-w-[36rem] rounded-[10px] border border-line bg-chrome px-3 py-1 text-center text-[11.5px] leading-snug text-dim shadow-[0_10px_30px_-12px_rgba(0,0,0,0.85)]">
+            {actionNotice}
           </span>
         </div>
       )}

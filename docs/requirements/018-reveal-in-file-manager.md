@@ -11,20 +11,23 @@ research: []
 decisions: [2026-07-20-the-origin-is-the-security-boundary]
 conventions: [never-hide-a-control, affordances-adjacent, descriptive-names]
 shipped: null
-updated: 2026-11-18
+updated: 2026-12-08
 ---
 
 # The context menu reveals the right-clicked entry in the OS file manager
 
 ## Current behaviour
 
-Right-clicking an entry row or the tree's root line opens a menu with two
-verbs, `Copy path` and `Copy relative path` (`openCopyMenu`,
-`src/components/TreeView.tsx:396-418`). No verb hands the entry to the
-operating system. The server exposes `POST /api/fs/open`, which opens a file
-with its default application (`server/routes/filesystem.ts:344`), and the
-client calls it from `src/lib/api.ts:40`. The `POST /api/fs/reveal` endpoint
-that [004](004-host-app-endpoints.md) specifies has no route at HEAD.
+Right-clicking an entry row or the tree's root line opens a menu with three
+verbs (`openEntryMenu` in `src/components/TreeView.tsx`). The first is the OS
+"open" gesture: **Open file** on a file row opens the file with its default
+application, and **Open folder** on a directory row or the root line opens
+that directory itself in the file manager. `Copy path` and `Copy relative path`
+follow. Both open verbs call `POST /api/fs/open` (`server/routes/filesystem.ts`),
+which accepts a file or a directory, through `openEntryWithDefaultApplication`
+in `src/lib/api.ts`. No verb shows an entry *selected inside its parent*, which
+is what this record asks for. The `POST /api/fs/reveal` endpoint that
+[004](004-host-app-endpoints.md) specifies has no route at HEAD.
 
 Revealing an entry spawns a process on the machine that runs the server, from a
 request to the unauthenticated API, so this record touches the same exposure as
@@ -53,14 +56,18 @@ work, and `mise run typecheck` and `mise run test` stay green.
 
 - A palette entry or a keyboard shortcut for the verb, which belong to
   [011](011-command-palette-verbs.md).
-- An "open with default application" verb in the menu; `open` stays reachable
-  the way it is today.
+- The menu's **Open file** and **Open folder** verbs, which shipped separately
+  and open the entry itself rather than revealing it. A file opens in its
+  default application, and a directory opens as its own window in the file
+  manager. This record adds the reveal verb beside them and leaves them as
+  they are.
 
 ## Note
 
 - The file manager opens on the machine that runs the server. A browser on
   another machine sees nothing open there; a later record would have to decide
   what the verb shows in that deployment.
-- Whether a directory opens as its own window or shows selected inside its
-  parent is a builder's default; a reveal that fails (no launcher on `PATH`)
-  reports its reason the way a failed copy does today.
+- **Open folder** already opens a directory as its own window, so this
+  record's verb shows a directory selected inside its parent. A reveal that
+  fails (no launcher on `PATH`) reports its reason in the menu's notice, the
+  way a failed copy or a failed open does today.

@@ -116,22 +116,31 @@ export const ReadFileQuerySchema = z.object({
 })
 export type ReadFileQuery = z.infer<typeof ReadFileQuerySchema>
 
-export const OpenFileRequestSchema = z.object({
+export const OpenEntryRequestSchema = z.object({
   path: z
     .string()
     .default('')
-    .describe('File to open with the OS default application, relative to the served root.'),
+    .describe(
+      'File or directory to open, relative to the served root. A file opens in its OS default ' +
+        'application, a directory in the OS file manager. Empty string is the root itself.',
+    ),
 })
-export type OpenFileRequest = z.infer<typeof OpenFileRequestSchema>
+export type OpenEntryRequest = z.infer<typeof OpenEntryRequestSchema>
 
-export const OpenFileResultSchema = z.object({
+export const OpenedEntryKindSchema = z.enum(['file', 'directory'])
+export type OpenedEntryKind = z.infer<typeof OpenedEntryKindSchema>
+
+export const OpenEntryResultSchema = z.object({
   opened: z
     .boolean()
     .default(false)
-    .describe('True once the OS default-application launcher was spawned for the file.'),
-  path: z.string().default('').describe('The opened file, relative to the served root.'),
+    .describe('True once the OS launcher was spawned for the entry.'),
+  path: z.string().default('').describe('The opened entry, relative to the served root.'),
+  kind: OpenedEntryKindSchema.default('file').describe(
+    'What was opened: `file` went to its default application, `directory` to the file manager.',
+  ),
 })
-export type OpenFileResult = z.infer<typeof OpenFileResultSchema>
+export type OpenEntryResult = z.infer<typeof OpenEntryResultSchema>
 
 export const FilesystemErrorSchema = z.object({
   error: z.string().describe('Human-readable reason the listing failed.'),
