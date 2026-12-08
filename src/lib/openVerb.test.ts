@@ -3,6 +3,7 @@ import type { DirectoryEntry } from '../../shared/filesystem.schema'
 import { CONFINEMENT_SHORT_REASON } from './confinement'
 import {
   NOT_OPENABLE_REASON,
+  openActionsForRow,
   openNoticeMessage,
   openVerbForEntry,
   ROOT_LINE_OPEN_VERB,
@@ -50,6 +51,69 @@ describe('openVerbForEntry', () => {
   test('a socket, FIFO or broken link keeps the verb, disabled with the kind reason', () => {
     const openVerb = openVerbForEntry(entryOf({ kind: 'other' }))
     expect(openVerb.disabledReason).toBe(NOT_OPENABLE_REASON)
+  })
+})
+
+describe('openActionsForRow', () => {
+  const rootPath = '/home/user/project'
+
+  function summarize(openActions: ReturnType<typeof openActionsForRow>) {
+    return openActions.map((openAction) => ({
+      key: openAction.key,
+      label: openAction.label,
+      wirePath: openAction.wirePath,
+      disabledReason: openAction.disabledReason,
+    }))
+  }
+
+  test('a nested file offers "Open file" on itself and "Open folder" on the directory it sits in', () => {
+    const openActions = openActionsForRow(entryOf({ name: 'tree.ts' }), 'src/lib/tree.ts', rootPath)
+    expect(summarize(openActions)).toEqual([
+      { key: 'open-file', label: 'Open file', wirePath: 'src/lib/tree.ts', disabledReason: null },
+      { key: 'open-containing-folder', label: 'Open folder', wirePath: 'src/lib', disabledReason: null },
+    ])
+  })
+
+  test('a file directly under the served root opens the root as its folder', () => {
+    const openActions = openActionsForRow(entryOf({ name: 'README.md' }), 'README.md', rootPath)
+    expect(openActions.map((openAction) => openAction.wirePath)).toEqual(['README.md', ''])
+    expect(openActions[1]?.label).toBe('Open folder')
+  })
+
+  test('an escaping symlink keeps "Open file" disabled and opens the folder it sits in, enabled', () => {
+    const openActions = openActionsForRow(
+      entryOf({ name: 'outside', kind: 'other', isSymlink: true, escapesRoot: true }),
+      'links/outside',
+      rootPath,
+    )
+    expect(summarize(openActions)).toEqual([
+      {
+        key: 'open-file',
+        label: 'Open file',
+        wirePath: 'links/outside',
+        disabledReason: CONFINEMENT_SHORT_REASON,
+      },
+      { key: 'open-containing-folder', label: 'Open folder', wirePath: 'links', disabledReason: null },
+    ])
+  })
+
+  test('a socket, FIFO or broken link opens the folder it sits in, enabled', () => {
+    const openActions = openActionsForRow(entryOf({ kind: 'other' }), 'run/app.sock', rootPath)
+    expect(openActions[0]?.disabledReason).toBe(NOT_OPENABLE_REASON)
+    expect(openActions[1]?.wirePath).toBe('run')
+    expect(openActions[1]?.disabledReason).toBeNull()
+  })
+
+  test('a directory row keeps a single "Open folder" on the directory itself', () => {
+    const openActions = openActionsForRow(entryOf({ kind: 'directory', name: 'lib' }), 'src/lib', rootPath)
+    expect(summarize(openActions)).toEqual([
+      { key: 'open-folder', label: 'Open folder', wirePath: 'src/lib', disabledReason: null },
+    ])
+  })
+
+  test('a file above the served root, reached unconfined, opens its absolute parent', () => {
+    const openActions = openActionsForRow(entryOf({ name: 'notes.txt' }), '/home/user/notes.txt', rootPath)
+    expect(openActions[1]?.wirePath).toBe('/home/user')
   })
 })
 

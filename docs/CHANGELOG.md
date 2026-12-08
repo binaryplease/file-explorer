@@ -16,13 +16,18 @@ break that check for the sake of a filename convention.
 
 - **The right-click menu offers "Open file" and "Open folder".** On a file row
   the context menu's first item is **Open file**, which opens the file with its
-  default application. On a directory row and on the tree's root line it is
-  **Open folder**, which opens that directory itself in the OS file manager.
-  Both run on the machine that runs the server: `open` on macOS, `xdg-open` on
+  default application, and the second is **Open folder**, which opens the
+  directory the file sits in, in the OS file manager. That directory is the
+  row's parent in the tree: a file directly under the served root opens the
+  root, and a symlink row opens the folder that holds the link, not the folder
+  that holds its target. On a directory row and on the tree's root line the
+  menu has one **Open folder**, which opens that directory itself. Both verbs
+  run on the machine that runs the server: `open` on macOS, `xdg-open` on
   Linux. `Copy path` and `Copy relative path` stay below them. An entry that
-  cannot be opened keeps the item, disabled, with the reason printed under it:
-  a symlink that points outside the served root, or a socket, FIFO, device or
-  broken link. The panel-foot notice that acknowledges a copy also acknowledges
+  cannot be opened keeps **Open file**, disabled, with the reason printed under
+  it: a symlink that points outside the served root, or a socket, FIFO, device
+  or broken link. Its **Open folder** stays enabled, because the folder it sits
+  in is inside the tree. The panel-foot notice that acknowledges a copy also acknowledges
   an open, and a failed open shows the server's reason there for six seconds.
   `POST /api/fs/open` now accepts a directory as well as a file: a directory
   that used to answer 400 `not a file` now opens in the file manager. The

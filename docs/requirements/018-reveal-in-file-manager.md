@@ -22,8 +22,11 @@ Right-clicking an entry row or the tree's root line opens a menu with three
 verbs (`openEntryMenu` in `src/components/TreeView.tsx`). The first is the OS
 "open" gesture: **Open file** on a file row opens the file with its default
 application, and **Open folder** on a directory row or the root line opens
-that directory itself in the file manager. `Copy path` and `Copy relative path`
-follow. Both open verbs call `POST /api/fs/open` (`server/routes/filesystem.ts`),
+that directory itself in the file manager. A file row, and every other row that
+is not a directory, also carries **Open folder** as its second item, which
+opens the directory the row sits in, as its own window, with nothing selected
+(`openActionsForRow` in `src/lib/openVerb.ts`). `Copy path` and
+`Copy relative path` follow. Both open verbs call `POST /api/fs/open` (`server/routes/filesystem.ts`),
 which accepts a file or a directory, through `openEntryWithDefaultApplication`
 in `src/lib/api.ts`. No verb shows an entry *selected inside its parent*, which
 is what this record asks for. The `POST /api/fs/reveal` endpoint that
@@ -57,9 +60,9 @@ work, and `mise run typecheck` and `mise run test` stay green.
 - A palette entry or a keyboard shortcut for the verb, which belong to
   [011](011-command-palette-verbs.md).
 - The menu's **Open file** and **Open folder** verbs, which shipped separately
-  and open the entry itself rather than revealing it. A file opens in its
-  default application, and a directory opens as its own window in the file
-  manager. This record adds the reveal verb beside them and leaves them as
+  and do not reveal the entry. A file opens in its default application, a
+  directory opens as its own window in the file manager, and a file row's
+  **Open folder** opens the file's directory without selecting the file. This record adds the reveal verb beside them and leaves them as
   they are.
 
 ## Note

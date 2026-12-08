@@ -28,10 +28,10 @@ import { copyTextToClipboard } from '../lib/clipboard'
 import { openEntryWithDefaultApplication } from '../lib/api'
 import { useApiBase } from '../lib/apiBase'
 import {
+  openActionsForRow,
   openNoticeMessage,
-  openVerbForEntry,
   ROOT_LINE_OPEN_VERB,
-  type OpenVerb,
+  type OpenAction,
 } from '../lib/openVerb'
 import { ContextMenu, type ContextMenuAnchor } from './ContextMenu'
 import { formatBytes, LARGE_FILE_THRESHOLD_BYTES } from '../lib/format'
@@ -422,45 +422,45 @@ export function TreeView({
   // default application, a folder to the file manager. The server's refusal or
   // launcher failure comes back as the notice, so a failed open is never silent.
   const runOpen = useCallback(
-    (openVerb: OpenVerb, wirePath: string) => {
-      openEntryWithDefaultApplication(apiBaseUrl, wirePath).then(
-        () => showActionNotice(openNoticeMessage(openVerb.noun, null), 1800),
+    (openAction: OpenAction) => {
+      openEntryWithDefaultApplication(apiBaseUrl, openAction.wirePath).then(
+        () => showActionNotice(openNoticeMessage(openAction.noun, null), 1800),
         (openError: unknown) => {
           const failureReason = openError instanceof Error ? openError.message : String(openError)
-          showActionNotice(openNoticeMessage(openVerb.noun, failureReason), 6000)
+          showActionNotice(openNoticeMessage(openAction.noun, failureReason), 6000)
         },
       )
     },
     [apiBaseUrl, showActionNotice],
   )
 
-  // Build the menu for whatever was right-clicked: the OS open verb for that
+  // Build the menu for whatever was right-clicked: the OS open verbs for that
   // target, then its absolute and served-root-relative path copies. Shared by
   // the entry rows and the root line so both offer the same verbs, each
   // labelled for what it opens.
   const openEntryMenu = useCallback(
     (
       mouseEvent: ReactMouseEvent,
-      target: { wirePath: string; absolutePath: string; relativePath: string; openVerb: OpenVerb },
+      target: { absolutePath: string; relativePath: string; openActions: OpenAction[] },
     ) => {
       mouseEvent.preventDefault()
-      const { wirePath, absolutePath, relativePath, openVerb } = target
+      const { absolutePath, relativePath, openActions } = target
       setContextMenu({
         clientX: mouseEvent.clientX,
         clientY: mouseEvent.clientY,
         items: [
-          {
-            key: openVerb.key,
-            label: openVerb.label,
+          ...openActions.map((openAction) => ({
+            key: openAction.key,
+            label: openAction.label,
             icon:
-              openVerb.noun === 'folder' ? (
+              openAction.noun === 'folder' ? (
                 <IconFolderOpen size={15} stroke={1.8} aria-hidden />
               ) : (
                 <IconExternalLink size={15} stroke={1.8} aria-hidden />
               ),
-            onSelect: () => runOpen(openVerb, wirePath),
-            disabledReason: openVerb.disabledReason,
-          },
+            onSelect: () => runOpen(openAction),
+            disabledReason: openAction.disabledReason,
+          })),
           {
             key: 'copy-path',
             label: 'Copy path',
@@ -488,12 +488,11 @@ export function TreeView({
       if (rootPath === null) return
       onSelect(row.path)
       openEntryMenu(mouseEvent, {
-        // A row's tree path is already its wire address: root-relative in the
-        // root, absolute above it (unconfined only).
-        wirePath: row.path,
         absolutePath: absoluteTreePath(row.path, rootPath),
         relativePath: relativeTreePath(row.path, rootPath),
-        openVerb: openVerbForEntry(row.entry),
+        // A row's tree path is already its wire address: root-relative in the
+        // root, absolute above it (unconfined only).
+        openActions: openActionsForRow(row.entry, row.path, rootPath),
       })
     },
     [rootPath, onSelect, openEntryMenu],
@@ -507,10 +506,11 @@ export function TreeView({
       // the full breadcrumb, its relative path is that read against the anchor,
       // and its wire address is the focus path the listing was fetched by.
       openEntryMenu(mouseEvent, {
-        wirePath: canonicalizeFocusPath(rootFullPath, rootPath),
         absolutePath: rootFullPath,
         relativePath: relativeTreePath(rootFullPath, rootPath),
-        openVerb: ROOT_LINE_OPEN_VERB,
+        openActions: [
+          { ...ROOT_LINE_OPEN_VERB, wirePath: canonicalizeFocusPath(rootFullPath, rootPath) },
+        ],
       })
     },
     [rootPath, rootFullPath, onSelect, openEntryMenu],
