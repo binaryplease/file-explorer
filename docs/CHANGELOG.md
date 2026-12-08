@@ -27,8 +27,18 @@ break that check for the sake of a filename convention.
   `POST /api/fs/open` now accepts a directory as well as a file: a directory
   that used to answer 400 `not a file` now opens in the file manager. The
   response gains `kind` (`file` or `directory`). An entry that is neither
-  answers 400, and a launcher that cannot be spawned answers 500 with the
-  spawner's message appended to `error`. Confinement is unchanged: confined, a
+  answers 400. A launcher that cannot be spawned, or that exits non-zero within
+  1.5 s (`xdg-open` exits 3 when no application handles the type), answers 500
+  with its reason appended to `error`; before, only a failed spawn was
+  reported, and a launcher that exited with an error answered 200.
+  **The route no longer accepts a request from another site.** It used to
+  parse urlencoded and multipart bodies, which any web page can send to the
+  loopback server without a CORS preflight, so a page the user visited could
+  make the server launch a path. It now answers 415 to any body that is not
+  `application/json`, and 403 to a request whose `Origin` is neither the
+  explorer's own nor listed in `EXPLORER_ALLOWED_ORIGINS`. A client that
+  posted form data must switch to JSON; a non-browser client that sends JSON
+  without an `Origin` header is unaffected. Confinement is unchanged: confined, a
   path outside the root answers 400 and a symlink escaping it answers 403, for
   directories exactly as for files. The shared schemas are renamed from
   `OpenFileRequestSchema`/`OpenFileResultSchema` to

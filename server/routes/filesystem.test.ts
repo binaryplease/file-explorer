@@ -375,15 +375,25 @@ describe('POST /api/fs/open', () => {
   let launchedPaths: string[]
   let openApplication: ReturnType<typeof createOpenApplication>
 
-  function createOpenApplication(launchDefaultApplication: (targetAbsolutePath: string) => void) {
+  function createOpenApplication(
+    launchDefaultApplication: (targetAbsolutePath: string) => Promise<void>,
+    routeOptions: { allowedOrigins?: string[]; confine?: boolean } = {},
+  ) {
     return new Elysia().use(
       createFilesystemRoutes({
         filesystemService: createFilesystemService({
           rootAbsolutePath: openRoot,
+          confine: routeOptions.confine ?? true,
           launchDefaultApplication,
         }),
+        allowedOrigins: routeOptions.allowedOrigins ?? [],
       }),
     )
+  }
+
+  function recordingLaunch(targetAbsolutePath: string): Promise<void> {
+    launchedPaths.push(targetAbsolutePath)
+    return Promise.resolve()
   }
 
   beforeAll(async () => {
@@ -395,7 +405,7 @@ describe('POST /api/fs/open', () => {
     await writeFile(join(openRoot, 'folder', 'note.txt'), 'note')
     await symlink(outsideOfOpenRoot, join(openRoot, 'escaping-folder'))
     launchedPaths = []
-    openApplication = createOpenApplication((targetAbsolutePath) => {
+    openApplication = createOpenApplication(async (targetAbsolutePath) => {
       launchedPaths.push(targetAbsolutePath)
     })
   })
@@ -449,8 +459,131 @@ describe('POST /api/fs/open', () => {
     expect(launchedPaths).toEqual([])
   })
 
+  // The cross-site scenarios from the security review: a page on another site
+  // submits a form, which a browser sends without a CORS preflight. The Host
+  // header is the explorer's own, because the browser sets it.
+  const crossSiteHeaders = {
+    host: 'localhost:3000',
+    origin: 'https://attacker.example',
+    'sec-fetch-site': 'cross-site',
+  }
+
+  function sendOpen(
+    application: ReturnType<typeof createOpenApplication>,
+    headers: Record<string, string>,
+    body: BodyInit,
+  ): Promise<Response> {
+    return application.handle(
+      new Request('http://localhost:3000/api/fs/open', { method: 'POST', headers, body }),
+    )
+  }
+
+  test('refuses a cross-site urlencoded form with 415, confined or not', async () => {
+    for (const confine of [false, true]) {
+      launchedPaths = []
+      const application = createOpenApplication(recordingLaunch, { confine })
+      const response = await sendOpen(
+        application,
+        { ...crossSiteHeaders, 'content-type': 'application/x-www-form-urlencoded' },
+        'path=%2Ftmp',
+      )
+      expect(response.status).toBe(415)
+      expect(launchedPaths).toEqual([])
+    }
+  })
+
+  test('refuses a urlencoded form naming a folder inside the root with 415', async () => {
+    launchedPaths = []
+    const response = await sendOpen(
+      openApplication,
+      { ...crossSiteHeaders, 'content-type': 'application/x-www-form-urlencoded' },
+      'path=folder',
+    )
+    expect(response.status).toBe(415)
+    expect(launchedPaths).toEqual([])
+  })
+
+  test('refuses a cross-site multipart form with 415', async () => {
+    launchedPaths = []
+    const formData = new FormData()
+    formData.set('path', '/tmp')
+    const response = await sendOpen(
+      createOpenApplication(recordingLaunch, { confine: false }),
+      crossSiteHeaders,
+      formData,
+    )
+    expect(response.status).toBe(415)
+    expect(launchedPaths).toEqual([])
+  })
+
+  test('refuses a JSON body sent as text/plain with 415', async () => {
+    launchedPaths = []
+    const response = await sendOpen(
+      createOpenApplication(recordingLaunch, { confine: false }),
+      { ...crossSiteHeaders, 'content-type': 'text/plain' },
+      JSON.stringify({ path: '/tmp' }),
+    )
+    expect(response.status).toBe(415)
+    expect(launchedPaths).toEqual([])
+  })
+
+  test('refuses a JSON request from a foreign Origin with 403', async () => {
+    launchedPaths = []
+    const response = await sendOpen(
+      createOpenApplication(recordingLaunch, { confine: false }),
+      { ...crossSiteHeaders, 'content-type': 'application/json' },
+      JSON.stringify({ path: 'folder' }),
+    )
+    expect(response.status).toBe(403)
+    expect((await response.json()).error).toContain('https://attacker.example')
+    expect(launchedPaths).toEqual([])
+  })
+
+  test('opens for the explorer page itself, on its own origin', async () => {
+    launchedPaths = []
+    const response = await sendOpen(
+      openApplication,
+      {
+        host: 'localhost:3000',
+        origin: 'http://localhost:3000',
+        'sec-fetch-site': 'same-origin',
+        'content-type': 'application/json',
+      },
+      JSON.stringify({ path: 'folder' }),
+    )
+    expect(response.status).toBe(200)
+    expect(launchedPaths).toEqual([join(openRoot, 'folder')])
+  })
+
+  test('opens for an Origin listed in EXPLORER_ALLOWED_ORIGINS', async () => {
+    launchedPaths = []
+    const response = await sendOpen(
+      createOpenApplication(recordingLaunch, { allowedOrigins: ['http://127.0.0.1:4600'] }),
+      {
+        host: 'localhost:3000',
+        origin: 'http://127.0.0.1:4600',
+        'sec-fetch-site': 'same-site',
+        'content-type': 'application/json',
+      },
+      JSON.stringify({ path: 'folder' }),
+    )
+    expect(response.status).toBe(200)
+    expect(launchedPaths).toEqual([join(openRoot, 'folder')])
+  })
+
+  test('a launcher that exits non-zero answers 500 with its status and stderr', async () => {
+    const response = await requestOpen(
+      createOpenApplication(async () => {
+        throw new Error('xdg-open exited with status 3: no method available for opening')
+      }),
+      'folder',
+    )
+    expect(response.status).toBe(500)
+    expect((await response.json()).error).toContain('exited with status 3')
+  })
+
   test('a launcher that cannot be spawned answers 500 with its reason', async () => {
-    const failingApplication = createOpenApplication(() => {
+    const failingApplication = createOpenApplication(async () => {
       throw new Error('Executable not found in $PATH: "xdg-open"')
     })
     const response = await requestOpen(failingApplication, 'folder')

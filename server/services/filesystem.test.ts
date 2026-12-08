@@ -90,7 +90,9 @@ describe('symlink-escape confinement', () => {
     const launchedPaths: string[] = []
     const recordingService = createFilesystemService({
       rootAbsolutePath: servedRoot,
-      launchDefaultApplication: (targetAbsolutePath) => launchedPaths.push(targetAbsolutePath),
+      launchDefaultApplication: async (targetAbsolutePath) => {
+        launchedPaths.push(targetAbsolutePath)
+      },
     })
     const result = await recordingService.openEntry('escaping-file')
     expect(result).toEqual({ ok: false, reason: 'symlink-escapes-root' })
@@ -550,7 +552,7 @@ describe('openEntry', () => {
 
   beforeAll(async () => {
     launchedPaths = []
-    const recordLaunch = (targetAbsolutePath: string) => {
+    const recordLaunch = async (targetAbsolutePath: string) => {
       launchedPaths.push(targetAbsolutePath)
     }
     confinedOpener = createFilesystemService({
@@ -641,7 +643,7 @@ describe('openEntry', () => {
   test('a launcher that cannot be spawned fails with its own message', async () => {
     const failingOpener = createFilesystemService({
       rootAbsolutePath: servedRoot,
-      launchDefaultApplication: () => {
+      launchDefaultApplication: async () => {
         throw new Error('Executable not found in $PATH: "xdg-open"')
       },
     })

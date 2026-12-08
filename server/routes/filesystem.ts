@@ -7,6 +7,7 @@ import {
   toServerTimingHeader,
   type ListingTiming,
 } from '../services/listing-timing'
+import { createLaunchRequestGuard } from '../services/launch-request-guard'
 import { failureStatusAndMessage } from './failures'
 import {
   DirectoryChildCountsSchema,
@@ -142,9 +143,16 @@ export function createFilesystemRoutes(options: {
   // over this process's environment. `server/index.ts` supplies the console
   // writer when `EXPLORER_TIMING` is set.
   listingTimingLog?: ((line: string) => void) | null
+  // The Origins besides the explorer's own that may call `POST /api/fs/open`
+  // (`EXPLORER_ALLOWED_ORIGINS`, the same list that gets CORS). Empty by
+  // default, so only the explorer's own page can make the server launch.
+  allowedOrigins?: string[]
 }) {
   const { filesystemService } = options
   const listingTimingLog = options.listingTimingLog ?? null
+  const launchRequestGuard = createLaunchRequestGuard({
+    allowedOrigins: options.allowedOrigins ?? [],
+  })
 
   // Every listing reports what it cost, logged or not: `Server-Timing` is read
   // natively by browser devtools, so the budget is observable from the network
@@ -161,6 +169,17 @@ export function createFilesystemRoutes(options: {
   }
 
   return new Elysia()
+    // The launch guard for `POST /api/fs/open`, run on the raw request before
+    // Elysia parses or validates the body: a route-level `beforeHandle` runs
+    // after validation, so a refused content type would answer 422 instead of
+    // 415, and a hostile body would be parsed first.
+    .onRequest(({ request, set }) => {
+      if (request.method !== 'POST' || new URL(request.url).pathname !== '/api/fs/open') return
+      const refusal = launchRequestGuard.refusalFor(request)
+      if (refusal === null) return
+      set.status = refusal.statusCode
+      return { error: refusal.message }
+    })
     .get(
       '/api/fs/list',
       async ({ query, status, set }) => {
@@ -364,6 +383,7 @@ export function createFilesystemRoutes(options: {
           400: FilesystemErrorSchema,
           403: FilesystemErrorSchema,
           404: FilesystemErrorSchema,
+          415: FilesystemErrorSchema,
           500: FilesystemErrorSchema,
         },
         detail: {
@@ -375,9 +395,12 @@ export function createFilesystemRoutes(options: {
             'gesture), a directory in the OS file manager (Finder on macOS, the desktop default ' +
             'file manager through `xdg-open` on Linux). The response `kind` says which happened. ' +
             'The explorer is a local-only, loopback tool, so that machine is the user running ' +
-            `it. ${CONFINEMENT_NOTE} An entry that is neither a file nor a directory (FIFO, ` +
-            'socket, device) yields 400. A launcher that cannot be spawned yields 500 with the ' +
-            "spawner's reason in `error`.",
+            `it. ${CONFINEMENT_NOTE} The body must be \`application/json\` (anything else ` +
+            'yields 415), and a request whose `Origin` is neither the explorer itself nor listed ' +
+            'in `EXPLORER_ALLOWED_ORIGINS` yields 403, so another site cannot trigger a launch. ' +
+            'An entry that is neither a file nor a directory (FIFO, ' +
+            'socket, device) yields 400. A launcher that cannot be spawned, or that exits ' +
+            'non-zero within its first 1.5 s, yields 500 with its reason in `error`.',
         },
       },
     )

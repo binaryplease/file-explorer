@@ -92,8 +92,8 @@ export type OpenableEntryKind = 'file' | 'directory'
 export type OpenEntryResolutionFailureReason = ResolveEntryFailureReason | 'not-openable'
 
 // `open-failed` is a launcher that couldn't be spawned (e.g. no `xdg-open` on
-// PATH); `launcherMessage` carries the spawner's own words so the user reads
-// why.
+// PATH) or that exited non-zero (e.g. no handler for the type);
+// `launcherMessage` carries its reason so the user reads why.
 export type OpenEntryServiceResult =
   | { ok: true; relativePath: string; kind: OpenableEntryKind }
   | { ok: false; reason: OpenEntryResolutionFailureReason }
@@ -844,7 +844,7 @@ export function createFilesystemService(options: {
         : null
     if (kind === null) return { ok: false, reason: 'not-openable' }
     try {
-      launchDefaultApplication(resolved.absolutePath)
+      await launchDefaultApplication(resolved.absolutePath)
     } catch (launchError) {
       return {
         ok: false,
