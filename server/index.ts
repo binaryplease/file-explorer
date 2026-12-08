@@ -170,6 +170,8 @@ const app = new Elysia()
       // Per-listing timing to stdout only when asked for; the Server-Timing
       // header carries the same numbers on every listing either way.
       listingTimingLog: config.EXPLORER_TIMING ? (line) => console.log(line) : null,
+      // The embedding seam's Origins may also open entries; nobody else may.
+      allowedOrigins,
     }),
   )
   .use(createPreviewRoutes({ previewService }))

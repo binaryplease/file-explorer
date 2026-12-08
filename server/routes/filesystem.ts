@@ -7,14 +7,15 @@ import {
   toServerTimingHeader,
   type ListingTiming,
 } from '../services/listing-timing'
+import { createLaunchRequestGuard } from '../services/launch-request-guard'
 import { failureStatusAndMessage } from './failures'
 import {
   DirectoryChildCountsSchema,
   DirectoryListingSchema,
   FilesystemErrorSchema,
   ListDirectoryQuerySchema,
-  OpenFileRequestSchema,
-  OpenFileResultSchema,
+  OpenEntryRequestSchema,
+  OpenEntryResultSchema,
   ReadFileQuerySchema,
 } from '../../shared/filesystem.schema'
 import { SearchSubtreeQuerySchema, SearchSubtreeResultSchema } from '../../shared/search.schema'
@@ -142,9 +143,16 @@ export function createFilesystemRoutes(options: {
   // over this process's environment. `server/index.ts` supplies the console
   // writer when `EXPLORER_TIMING` is set.
   listingTimingLog?: ((line: string) => void) | null
+  // The Origins besides the explorer's own that may call `POST /api/fs/open`
+  // (`EXPLORER_ALLOWED_ORIGINS`, the same list that gets CORS). Empty by
+  // default, so only the explorer's own page can make the server launch.
+  allowedOrigins?: string[]
 }) {
   const { filesystemService } = options
   const listingTimingLog = options.listingTimingLog ?? null
+  const launchRequestGuard = createLaunchRequestGuard({
+    allowedOrigins: options.allowedOrigins ?? [],
+  })
 
   // Every listing reports what it cost, logged or not: `Server-Timing` is read
   // natively by browser devtools, so the budget is observable from the network
@@ -343,35 +351,54 @@ export function createFilesystemRoutes(options: {
     .post(
       '/api/fs/open',
       async ({ body, status }) => {
-        const result = await filesystemService.openFile(body.path)
+        const result = await filesystemService.openEntry(body.path)
         if (!result.ok) {
           if (result.reason === 'open-failed') {
             return status(500, {
-              error: `failed to open with the default application: ${body.path}`,
+              error:
+                `failed to open with the default application: ${body.path} ` +
+                `(${result.launcherMessage})`,
             })
           }
           const { statusCode, message } = failureStatusAndMessage(result.reason, body.path)
           return status(statusCode, { error: message })
         }
-        return { opened: true, path: result.relativePath }
+        return { opened: true, path: result.relativePath, kind: result.kind }
       },
       {
-        body: OpenFileRequestSchema,
+        // The launch guard, attached to this route rather than to a URL string,
+        // so it covers every path Elysia dispatches here — `/api/fs/open/` with
+        // a trailing slash included. `transform` runs before body validation; a
+        // `beforeHandle` would run after it and answer 422 instead of 415 for a
+        // `text/plain` body.
+        transform: ({ request, status }) => {
+          const refusal = launchRequestGuard.refusalFor(request)
+          if (refusal !== null) throw status(refusal.statusCode, { error: refusal.message })
+        },
+        body: OpenEntryRequestSchema,
         response: {
-          200: OpenFileResultSchema,
+          200: OpenEntryResultSchema,
           400: FilesystemErrorSchema,
           403: FilesystemErrorSchema,
           404: FilesystemErrorSchema,
+          415: FilesystemErrorSchema,
           500: FilesystemErrorSchema,
         },
         detail: {
           tags: ['filesystem'],
-          summary: 'Open a file with the OS default application',
+          summary: 'Open a file or a directory with the OS launcher',
           description:
-            'Opens one file of the served filesystem with the operating system default ' +
-            'application on the machine hosting the explorer (the desktop double-click ' +
-            'gesture). The explorer is a local-only, loopback tool, so that machine is the ' +
-            `user running it. ${CONFINEMENT_NOTE} A launcher that cannot be spawned yields 500.`,
+            'Opens one entry of the served filesystem on the machine hosting the explorer: a ' +
+            'file with the operating system default application (the desktop double-click ' +
+            'gesture), a directory in the OS file manager (Finder on macOS, the desktop default ' +
+            'file manager through `xdg-open` on Linux). The response `kind` says which happened. ' +
+            'The explorer is a local-only, loopback tool, so that machine is the user running ' +
+            `it. ${CONFINEMENT_NOTE} The body must be \`application/json\` (anything else ` +
+            'yields 415), and a request whose `Origin` is neither the explorer itself nor listed ' +
+            'in `EXPLORER_ALLOWED_ORIGINS` yields 403, so another site cannot trigger a launch. ' +
+            'An entry that is neither a file nor a directory (FIFO, ' +
+            'socket, device) yields 400. A launcher that cannot be spawned, or that exits ' +
+            'non-zero within its first 1.5 s, yields 500 with its reason in `error`.',
         },
       },
     )

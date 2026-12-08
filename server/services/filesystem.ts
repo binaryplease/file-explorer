@@ -17,7 +17,7 @@ import {
   type ListingCounters,
   type ListingTiming,
 } from './listing-timing'
-import { openPathWithDefaultApplication } from './open'
+import { openPathWithDefaultApplication, type LaunchDefaultApplication } from './open'
 
 // `outside-root` is the lexical escape (`../../etc/passwd`) — a malformed
 // request. `symlink-escapes-root` is a path that is lexically contained but
@@ -75,13 +75,29 @@ export type OpenReadableFileResult =
 // only once the open has returned. Harmless for regular files.
 const READ_ONLY_OPEN_FLAGS = fileSystemConstants.O_RDONLY | fileSystemConstants.O_NONBLOCK
 
-// Opening reuses the file resolution failures and adds one for a launcher that
-// couldn't be spawned (e.g. no `xdg-open` on PATH).
-export type OpenFileFailureReason = ReadFileFailureReason | 'open-failed'
+// What resolving any entry can answer before its kind is judged: the escape,
+// the miss and the unreadable. Files and openable entries add their own kind
+// verdict on top.
+type ResolveEntryFailureReason = 'outside-root' | 'symlink-escapes-root' | 'not-found' | 'not-readable'
 
-export type OpenFileServiceResult =
-  | { ok: true; relativePath: string }
-  | { ok: false; reason: OpenFileFailureReason }
+type ResolveEntryResult =
+  | { ok: true; absolutePath: string; entryInfo: Stats }
+  | { ok: false; reason: ResolveEntryFailureReason }
+
+// The kinds the OS "open" gesture accepts: a file opens in its default
+// application, a directory in the file manager. Anything else (FIFO, socket,
+// device) is `not-openable`.
+export type OpenableEntryKind = 'file' | 'directory'
+
+export type OpenEntryResolutionFailureReason = ResolveEntryFailureReason | 'not-openable'
+
+// `open-failed` is a launcher that couldn't be spawned (e.g. no `xdg-open` on
+// PATH) or that exited non-zero (e.g. no handler for the type);
+// `launcherMessage` carries its reason so the user reads why.
+export type OpenEntryServiceResult =
+  | { ok: true; relativePath: string; kind: OpenableEntryKind }
+  | { ok: false; reason: OpenEntryResolutionFailureReason }
+  | { ok: false; reason: 'open-failed'; launcherMessage: string }
 
 export type SearchSubtreeOptions = {
   pattern: string
@@ -200,11 +216,18 @@ function isPathWithin(containerAbsolutePath: string, absolutePath: string): bool
 // hot path. Local-machine use runs unconfined (the process already has the
 // user's own filesystem privileges); see
 // `docs/decisions/2026-07-20-no-path-confinement-for-local-use.md`.
+//
+// `launchDefaultApplication` is the one side effect `openEntry` has; it defaults
+// to the platform launcher and is a parameter so tests record the call instead
+// of starting a real application.
 export function createFilesystemService(options: {
   rootAbsolutePath: string
   confine?: boolean
+  launchDefaultApplication?: LaunchDefaultApplication
 }) {
   const confine = options.confine ?? true
+  const launchDefaultApplication =
+    options.launchDefaultApplication ?? openPathWithDefaultApplication
   const rootAbsolutePath = resolve(options.rootAbsolutePath)
 
   const rootInfo = statSync(rootAbsolutePath, { throwIfNoEntry: false })
@@ -669,12 +692,26 @@ export function createFilesystemService(options: {
   // This returns a *string*, so confined callers that go on to read bytes must
   // not use it — between this check and their open, a path component can be
   // swapped for a symlink leaving the root. `openReadableFile` below exists for
-  // exactly that case and hands back the checked descriptor instead. What is
-  // left here is `openFile`, which hands the path to the OS launcher: that
-  // gap is irreducible (the launcher takes a path, and re-resolves it in
-  // another process), and it opens the file as the user in their own session
-  // rather than serving its bytes over HTTP.
+  // exactly that case and hands back the checked descriptor instead. The other
+  // path-string consumer is `openEntry` (through `resolveEntry`), which hands
+  // the path to the OS launcher: that gap is irreducible (the launcher takes a
+  // path, and re-resolves it in another process), and it opens the entry as
+  // the user in their own session rather than serving its bytes over HTTP.
   async function resolveFile(requestedRelativePath: string): Promise<ResolveFileResult> {
+    const resolved = await resolveEntry(requestedRelativePath)
+    if (!resolved.ok) return resolved
+    if (!resolved.entryInfo.isFile()) return { ok: false, reason: 'not-a-file' }
+    return { ok: true, absolutePath: resolved.absolutePath, sizeBytes: resolved.entryInfo.size }
+  }
+
+  // The confinement every path-taking endpoint shares, without a kind verdict:
+  // the lexical escape, the miss, then the real-path escape. Callers add their
+  // own kind check *after* this returns, because confinement outranks the kind
+  // verdict and must be answered before it: replying `not-a-file` for an
+  // escaping symlink discloses that its target is a directory — precisely the
+  // fact the listing withholds. Both kinds of escaping link give the same
+  // answer.
+  async function resolveEntry(requestedRelativePath: string): Promise<ResolveEntryResult> {
     const absolutePath = resolveWithinRoot(requestedRelativePath)
     if (absolutePath === null) return { ok: false, reason: 'outside-root' }
     let entryInfo: Stats
@@ -685,14 +722,9 @@ export function createFilesystemService(options: {
       if (errorCode === 'ENOENT' || errorCode === 'ENOTDIR') return { ok: false, reason: 'not-found' }
       return { ok: false, reason: 'not-readable' }
     }
-    // Confinement outranks the kind verdict, and must be answered before it:
-    // replying `not-a-file` for an escaping symlink discloses that its target is
-    // a directory — precisely the fact the listing withholds. Both kinds of
-    // escaping link now give the same answer.
     if (confine && !(await isRealPathWithinRoot(absolutePath)))
       return { ok: false, reason: 'symlink-escapes-root' }
-    if (!entryInfo.isFile()) return { ok: false, reason: 'not-a-file' }
-    return { ok: true, absolutePath, sizeBytes: entryInfo.size }
+    return { ok: true, absolutePath, entryInfo }
   }
 
   // Containment for a file that is already *open*, asked of the descriptor
@@ -796,18 +828,31 @@ export function createFilesystemService(options: {
     }
   }
 
-  // Opens a file with the OS default application on the host machine — the
-  // explorer's "open" gesture. Confinement matches resolveFile: only files
-  // inside the served root can be opened.
-  async function openFile(requestedRelativePath: string): Promise<OpenFileServiceResult> {
-    const resolved = await resolveFile(requestedRelativePath)
-    if (!resolved.ok) return { ok: false, reason: resolved.reason }
+  // Opens a file with the OS default application, or a directory in the OS
+  // file manager, on the host machine — the explorer's "open" gesture.
+  // Confinement is `resolveEntry`'s, the same as every other endpoint: confined,
+  // only an entry inside the served root is handed to the launcher, and an
+  // escaping symlink is refused before its kind is looked at. What is spawned
+  // is always the platform launcher on one resolved absolute path.
+  async function openEntry(requestedRelativePath: string): Promise<OpenEntryServiceResult> {
+    const resolved = await resolveEntry(requestedRelativePath)
+    if (!resolved.ok) return resolved
+    const kind: OpenableEntryKind | null = resolved.entryInfo.isFile()
+      ? 'file'
+      : resolved.entryInfo.isDirectory()
+        ? 'directory'
+        : null
+    if (kind === null) return { ok: false, reason: 'not-openable' }
     try {
-      openPathWithDefaultApplication(resolved.absolutePath)
-    } catch {
-      return { ok: false, reason: 'open-failed' }
+      await launchDefaultApplication(resolved.absolutePath)
+    } catch (launchError) {
+      return {
+        ok: false,
+        reason: 'open-failed',
+        launcherMessage: launchError instanceof Error ? launchError.message : String(launchError),
+      }
     }
-    return { ok: true, relativePath: pathFromRoot(resolved.absolutePath) }
+    return { ok: true, relativePath: pathFromRoot(resolved.absolutePath), kind }
   }
 
   // --- Recursive fuzzy search (re-engineered from broot's tree builder,
@@ -1215,7 +1260,7 @@ export function createFilesystemService(options: {
     countChildEntries,
     resolveFile,
     openReadableFile,
-    openFile,
+    openEntry,
     searchSubtree,
   }
 }

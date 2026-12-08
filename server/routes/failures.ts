@@ -1,11 +1,19 @@
-import type { ListDirectoryFailureReason, ReadFileFailureReason } from '../services/filesystem'
+import type {
+  ListDirectoryFailureReason,
+  OpenEntryResolutionFailureReason,
+  ReadFileFailureReason,
+} from '../services/filesystem'
 import type { PreviewFailureReason } from '../services/preview'
 
 // One mapping from a service failure reason to its HTTP shape, shared by every
 // route that can hit the same reasons — the one-guard half of
 // `one-descriptor-one-wrapper-one-guard`, in route form.
 export function failureStatusAndMessage(
-  reason: ListDirectoryFailureReason | ReadFileFailureReason | PreviewFailureReason,
+  reason:
+    | ListDirectoryFailureReason
+    | ReadFileFailureReason
+    | OpenEntryResolutionFailureReason
+    | PreviewFailureReason,
   requestedPath: string,
 ): { statusCode: 400 | 403 | 404; message: string } {
   switch (reason) {
@@ -27,6 +35,11 @@ export function failureStatusAndMessage(
       return { statusCode: 400, message: `not a directory: ${requestedPath}` }
     case 'not-a-file':
       return { statusCode: 400, message: `not a file: ${requestedPath}` }
+    case 'not-openable':
+      return {
+        statusCode: 400,
+        message: `only files and directories can be opened, and this is neither: ${requestedPath}`,
+      }
     case 'not-found':
       return { statusCode: 404, message: `no such entry: ${requestedPath}` }
     case 'not-readable':

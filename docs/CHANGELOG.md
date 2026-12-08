@@ -14,6 +14,45 @@ break that check for the sake of a filename convention.
 
 ## Unreleased
 
+- **Breaking — `POST /api/fs/open` accepts only a JSON body, and the
+  right-click menu offers "Open file" and "Open folder".** On a file row
+  the context menu's first item is **Open file**, which opens the file with its
+  default application, and the second is **Open folder**, which opens the
+  directory the file sits in, in the OS file manager. That directory is the
+  row's parent in the tree: a file directly under the served root opens the
+  root, and a symlink row opens the folder that holds the link, not the folder
+  that holds its target. On a directory row and on the tree's root line the
+  menu has one **Open folder**, which opens that directory itself. Both verbs
+  run on the machine that runs the server: `open` on macOS, `xdg-open` on
+  Linux. `Copy path` and `Copy relative path` stay below them. An entry that
+  cannot be opened keeps **Open file**, disabled, with the reason printed under
+  it: a symlink that points outside the served root, or a socket, FIFO, device
+  or broken link. Its **Open folder** stays enabled, because the folder it sits
+  in is inside the tree. The panel-foot notice that acknowledges a copy also acknowledges
+  an open, and a failed open shows the server's reason there for six seconds.
+  `POST /api/fs/open` now accepts a directory as well as a file: a directory
+  that used to answer 400 `not a file` now opens in the file manager. The
+  response gains `kind` (`file` or `directory`). An entry that is neither
+  answers 400. A launcher that cannot be spawned, or that exits non-zero within
+  1.5 s (`xdg-open` exits 3 when no application handles the type), answers 500
+  with its reason appended to `error`; before, only a failed spawn was
+  reported, and a launcher that exited with an error answered 200.
+  **The route no longer accepts a request from another site.** It used to
+  parse urlencoded and multipart bodies, which any web page can send to the
+  loopback server without a CORS preflight, so a page the user visited could
+  make the server launch a path. It now answers 415 to any body that is not
+  `application/json`, and 403 to a request whose `Origin` is neither the
+  explorer's own nor listed in `EXPLORER_ALLOWED_ORIGINS`. **A client that
+  posted form data must switch to an `application/json` body**, and a page on
+  another origin that calls the route must be listed in
+  `EXPLORER_ALLOWED_ORIGINS`; a non-browser client that sends JSON without an
+  `Origin` header is unaffected. Confinement is unchanged: confined, a
+  path outside the root answers 400 and a symlink escaping it answers 403, for
+  directories exactly as for files. The shared schemas are renamed from
+  `OpenFileRequestSchema`/`OpenFileResultSchema` to
+  `OpenEntryRequestSchema`/`OpenEntryResultSchema`, and the client helper from
+  `openFileWithDefaultApplication` to `openEntryWithDefaultApplication`.
+
 - **The standalone explorer fills the whole browser viewport.** It used to
   render as a centred window card capped at 1080×720, with rounded corners, a
   drop shadow, a gradient backdrop and three window dots in the title bar. That

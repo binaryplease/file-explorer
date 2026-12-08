@@ -6,6 +6,10 @@ export type ContextMenuItem = {
   label: string
   icon: ReactNode
   onSelect: () => void
+  // Why the item cannot act right now, or null when it can. A disabled item
+  // stays in the menu with this reason printed under its label
+  // (`never-hide-a-control`), and choosing it does nothing.
+  disabledReason: string | null
 }
 
 // Where the menu was summoned and what it offers. Held by the surface that owns
@@ -81,21 +85,40 @@ export function ContextMenu({ anchor, onClose }: ContextMenuProps) {
       style={{ left: position.left, top: position.top }}
       className="fixed z-50 min-w-[190px] overflow-hidden rounded-[7px] border border-line bg-chrome py-1 shadow-[0_18px_50px_-16px_rgba(0,0,0,0.85)]"
     >
-      {anchor.items.map((item) => (
-        <button
-          key={item.key}
-          type="button"
-          role="menuitem"
-          onClick={() => {
-            item.onSelect()
-            onClose()
-          }}
-          className="flex w-full items-center gap-2.5 px-3 py-1.5 text-left text-[12.5px] text-fg transition-colors hover:bg-hover"
-        >
-          <span className="flex-none text-dim">{item.icon}</span>
-          {item.label}
-        </button>
-      ))}
+      {anchor.items.map((item) => {
+        const isDisabled = item.disabledReason !== null
+        const reasonId = `context-menu-reason-${item.key}`
+        return (
+          <button
+            key={item.key}
+            type="button"
+            role="menuitem"
+            aria-disabled={isDisabled}
+            aria-describedby={isDisabled ? reasonId : undefined}
+            title={item.disabledReason ?? undefined}
+            onClick={() => {
+              if (isDisabled) return
+              item.onSelect()
+              onClose()
+            }}
+            className={`flex w-full items-start gap-2.5 px-3 py-1.5 text-left text-[12.5px] transition-colors ${
+              isDisabled ? 'cursor-not-allowed text-faint' : 'text-fg hover:bg-hover'
+            }`}
+          >
+            <span className={`mt-px flex-none ${isDisabled ? 'text-faint' : 'text-dim'}`}>
+              {item.icon}
+            </span>
+            <span className="flex min-w-0 flex-col">
+              {item.label}
+              {isDisabled && (
+                <span id={reasonId} className="max-w-[240px] text-[11px] leading-snug text-dim">
+                  {item.disabledReason}
+                </span>
+              )}
+            </span>
+          </button>
+        )
+      })}
     </div>
   )
 }

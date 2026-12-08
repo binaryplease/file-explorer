@@ -7,7 +7,7 @@ import {
   fetchDirectoryListing,
   fetchPreview,
   fetchSearchResult,
-  openFileWithDefaultApplication,
+  openEntryWithDefaultApplication,
 } from './lib/api'
 import { isConfinementBlocked } from './lib/confinement'
 import {
@@ -718,7 +718,7 @@ export function App({
   const openFile = useCallback(
     (filePath: string) => {
       if (refuseIfBlocked(filePath)) return
-      openFileWithDefaultApplication(apiBaseUrl, filePath).catch((openError: unknown) => {
+      openEntryWithDefaultApplication(apiBaseUrl, filePath).catch((openError: unknown) => {
         setListingError(openError instanceof Error ? openError.message : String(openError))
       })
     },

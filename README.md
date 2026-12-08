@@ -176,7 +176,10 @@ browser would otherwise refuse to read. `EXPLORER_ALLOWED_ORIGINS`
 the server reflects CORS headers back to a listed Origin and no other, leaving
 the loopback bind and the Host check fully intact. Empty (the default) means no
 cross-origin access at all — nothing is loosened unless an operator names the
-Origin.
+Origin. The same list decides who may call `POST /api/fs/open`, the one route
+that spawns a process: it accepts only an `application/json` body (415
+otherwise, so a cross-site form cannot reach it without a preflight) and
+answers 403 to any `Origin` that is neither the explorer itself nor listed.
 
 ## Status
 
