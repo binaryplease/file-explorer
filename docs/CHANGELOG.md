@@ -14,7 +14,8 @@ break that check for the sake of a filename convention.
 
 ## Unreleased
 
-- **The right-click menu offers "Open file" and "Open folder".** On a file row
+- **Breaking — `POST /api/fs/open` accepts only a JSON body, and the
+  right-click menu offers "Open file" and "Open folder".** On a file row
   the context menu's first item is **Open file**, which opens the file with its
   default application, and the second is **Open folder**, which opens the
   directory the file sits in, in the OS file manager. That directory is the
@@ -41,9 +42,11 @@ break that check for the sake of a filename convention.
   loopback server without a CORS preflight, so a page the user visited could
   make the server launch a path. It now answers 415 to any body that is not
   `application/json`, and 403 to a request whose `Origin` is neither the
-  explorer's own nor listed in `EXPLORER_ALLOWED_ORIGINS`. A client that
-  posted form data must switch to JSON; a non-browser client that sends JSON
-  without an `Origin` header is unaffected. Confinement is unchanged: confined, a
+  explorer's own nor listed in `EXPLORER_ALLOWED_ORIGINS`. **A client that
+  posted form data must switch to an `application/json` body**, and a page on
+  another origin that calls the route must be listed in
+  `EXPLORER_ALLOWED_ORIGINS`; a non-browser client that sends JSON without an
+  `Origin` header is unaffected. Confinement is unchanged: confined, a
   path outside the root answers 400 and a symlink escaping it answers 403, for
   directories exactly as for files. The shared schemas are renamed from
   `OpenFileRequestSchema`/`OpenFileResultSchema` to
