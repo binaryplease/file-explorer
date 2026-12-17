@@ -55,8 +55,11 @@ const PREVIEW_FULL_BUDGET: PreviewReadBudget = {
 
 const TAB_EXPANSION = '    '
 // Images cannot be head-read — the client has to fetch the whole file to render
-// one — so they are the one kind with a real size ceiling.
-const IMAGE_MAX_BYTES = 12 * 1024 * 1024
+// one — so they are the one kind with a real size ceiling. 64 MiB admits camera
+// JPEGs, RAW-exported PNGs and large screenshots (typically 5–50 MB). The ceiling
+// costs nothing on the listing path: the preview reads only `fstat`, and the
+// browser fetches the bytes from the raw endpoint after the panel has painted.
+export const IMAGE_MAX_BYTES = 64 * 1024 * 1024
 const LARGEST_ENTRY_COUNT = 5
 // Above this share of control bytes in the head, treat the file as binary even
 // without a NUL (UTF-16 text, compressed payloads, most executables).

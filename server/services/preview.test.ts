@@ -1,11 +1,17 @@
 import { describe, expect, test } from 'bun:test'
 import { readdirSync } from 'node:fs'
-import { mkdtemp, mkdir, symlink, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, symlink, truncate, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { DirectoryEntry } from '../../shared/filesystem.schema'
 import { createFilesystemService } from './filesystem'
-import { createPreviewService, looksBinary, summarizeDirectory, toPreviewLines } from './preview'
+import {
+  createPreviewService,
+  IMAGE_MAX_BYTES,
+  looksBinary,
+  summarizeDirectory,
+  toPreviewLines,
+} from './preview'
 
 function textBytes(text: string): Uint8Array {
   return new TextEncoder().encode(text)
@@ -219,6 +225,43 @@ describe('previewEntry', () => {
     expect(result.preview.kind).toBe('image')
     expect(result.preview.mediaUrlPath).toBe('/api/fs/raw?path=shot%20one.png')
     expect(result.preview.lines).toEqual([])
+  })
+
+  // Sparse files: `truncate` sets the size without writing the bytes, and the
+  // image branch decides on `sizeBytes` alone.
+  test('renders a 13 MB image in the panel', async () => {
+    const { rootPath, previewService } = await createScratchRoot()
+    const imagePath = join(rootPath, 'photo.jpg')
+    await writeFile(imagePath, '')
+    await truncate(imagePath, 13 * 1024 * 1024)
+    const result = await previewService.previewEntry('photo.jpg')
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.preview.kind).toBe('image')
+    expect(result.preview.mediaUrlPath).toBe('/api/fs/raw?path=photo.jpg')
+    expect(result.preview.note).toBeNull()
+  })
+
+  test('renders an image at the ceiling and marks one byte past it too large', async () => {
+    const { rootPath, previewService } = await createScratchRoot()
+    const atCeilingPath = join(rootPath, 'at-ceiling.png')
+    const pastCeilingPath = join(rootPath, 'past-ceiling.png')
+    await writeFile(atCeilingPath, '')
+    await writeFile(pastCeilingPath, '')
+    await truncate(atCeilingPath, IMAGE_MAX_BYTES)
+    await truncate(pastCeilingPath, IMAGE_MAX_BYTES + 1)
+
+    const atCeiling = await previewService.previewEntry('at-ceiling.png')
+    expect(atCeiling.ok).toBe(true)
+    if (!atCeiling.ok) return
+    expect(atCeiling.preview.kind).toBe('image')
+
+    const pastCeiling = await previewService.previewEntry('past-ceiling.png')
+    expect(pastCeiling.ok).toBe(true)
+    if (!pastCeiling.ok) return
+    expect(pastCeiling.preview.kind).toBe('too-large')
+    expect(pastCeiling.preview.mediaUrlPath).toBeNull()
+    expect(pastCeiling.preview.note).not.toBeNull()
   })
 
   test('points audio and video at the raw endpoint instead of reading them as text', async () => {

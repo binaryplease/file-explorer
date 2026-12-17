@@ -14,6 +14,13 @@ break that check for the sake of a filename convention.
 
 ## Unreleased
 
+- **The preview panel renders images up to 64 MiB.** The ceiling was 12 MiB,
+  so a 13 MB photo showed "Image too large to render in the panel — open it to
+  view it." instead of the image. `IMAGE_MAX_BYTES` in
+  `server/services/preview.ts` is now `64 * 1024 * 1024`; an image above it
+  still answers `kind: 'too-large'` with that note. The preview response itself
+  is unchanged in cost: it reads only the file's size, and the browser fetches
+  the bytes from `GET /api/fs/raw` after the panel has painted.
 - **Breaking — `POST /api/fs/open` accepts only a JSON body, and the
   right-click menu offers "Open file" and "Open folder".** On a file row
   the context menu's first item is **Open file**, which opens the file with its
