@@ -173,6 +173,26 @@ describe('markup that changes when it is parsed again', () => {
     )
   })
 
+  // In a parser that follows the HTML standard, a NUL here made the check see a
+  // page without a body while the frame kept the preconnect and the link.
+  // happy-dom does not reproduce that, so the strings are compared: no parse may
+  // see a NUL.
+  test('is checked with every NUL already replaced as the frame would replace it', () => {
+    const parsedMarkups: string[] = []
+    const wrapperSource = isolatedPageFrameSource(
+      '<div><link rel="preconnect" href="https://host.example">' +
+        '<a href="https://host.example/"></a>\0</div>\0<frameset></frameset>',
+      (markup) => {
+        parsedMarkups.push(markup)
+        return parseHtml(markup)
+      },
+    )!
+    expect(parsedMarkups[0]).toContain('</a>\uFFFD</div>\uFFFD<frameset>')
+    for (const parsedMarkup of parsedMarkups) expect(parsedMarkup).not.toContain('\0')
+    expect(wrapperSource).not.toContain('\0')
+    expect(wrapperSource).not.toContain('host.example')
+  })
+
   test('is refused when it never settles', () => {
     expect(isolatedPageFrameSource('<p>', () => parseHtml('<a href="/again">x</a>'))).toBeNull()
   })

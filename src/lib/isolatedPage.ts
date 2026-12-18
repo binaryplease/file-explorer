@@ -136,13 +136,20 @@ function removeNetworkReach(parsedRoot: Document | DocumentFragment): boolean {
 // result is accepted only once a parse of it finds nothing left to remove. Each
 // pass parses the exact string the frame will parse, prefix included: checking
 // the page without its prefix would check a different tree.
+//
+// A NUL is replaced before the first pass for the same reason. `DOMParser` drops
+// one in body text, but the frame reads the page out of the wrapper's `srcdoc`
+// attribute, where the parser turns it into U+FFFD. By the HTML standard that
+// counts as text and makes the frame ignore a later `<frameset>`, which in the
+// check had deleted the body and the links in it. Chromium 158 does not count
+// U+FFFD there, so it applies the `<frameset>` in both.
 const MAXIMUM_PARSE_PASSES = 5
 
 function inertPageFrameSource(
   pageSource: string,
   parseHtml: (markup: string) => Document,
 ): string | null {
-  let pageMarkup = pageSource
+  let pageMarkup = pageSource.replaceAll('\0', '\uFFFD')
   for (let passNumber = 1; passNumber <= MAXIMUM_PARSE_PASSES; passNumber++) {
     const pageFrameSource = PAGE_FRAME_PREFIX + pageMarkup
     const parsedPage = parseHtml(pageFrameSource)

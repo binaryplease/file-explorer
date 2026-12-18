@@ -28,10 +28,10 @@ neither buffers nor splits it, and a listing is not held up. The fetch starts
 after the preview has arrived and is aborted when the selection moves.
 
 **A page above 32 MiB is not rendered**, and the panel says so
-(`PAGE_MAX_BYTES`, `src/components/WholePagePreview.tsx`). Reads stay bounded,
-as the responsiveness principle in `AGENTS.md` requires. The limit is lower than
-the 64 MiB for images because a page is parsed on the main thread. Isolating a
-page, measured in Chromium 158:
+(`PAGE_MAX_BYTES`, `src/components/WholePagePreview.tsx`). The limit exists
+because the responsiveness principle in `AGENTS.md` rules out unbounded preview
+reads. It is lower than the 64 MiB for images because a page is parsed on the
+main thread. Isolating a page, measured in Chromium 158:
 
 | File | Main thread |
 |---|---|
@@ -53,7 +53,13 @@ page, measured in Chromium 158:
 
 ## Consequences
 
-- The isolation is unchanged. The fetched text takes the same path through
-  `src/lib/isolatedPage.ts`, and the raw endpoint keeps its attachment headers,
-  which apply to navigations and not to a fetch.
+- The fetched text takes the same path through `src/lib/isolatedPage.ts` as a
+  preview's. The preview service shows a file as binary when the part it reads
+  holds a NUL byte, and the raw endpoint has no such check, so a NUL after the
+  first 1 MiB reaches the isolation step. That step replaces it
+  ([the isolation decision](2026-12-18-a-previewed-page-is-isolated-on-the-client.md)).
+- The raw endpoint keeps its attachment headers, which apply to navigations and
+  not to a fetch.
+- The limit is checked against the size in the preview response. A file that
+  grows between that response and the fetch is read at its new size.
 - The source view of an HTML file keeps the bounded read and its banner.

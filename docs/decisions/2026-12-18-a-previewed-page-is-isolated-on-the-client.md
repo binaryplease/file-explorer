@@ -44,7 +44,12 @@ with the browser's error page, and 017 requires that a link click does not
 navigate the preview. The markup is parsed again after the removal, and it is
 accepted only when a parse finds nothing left to remove, because crafted markup
 can produce a link on its second parse only. Every parse reads the exact string
-the frame receives, with the doctype and the policy in front. A page checked
+the frame receives, with the doctype and the policy in front. A NUL byte is
+replaced by U+FFFD before the first parse, because the browser makes that
+replacement when it reads the page out of the `srcdoc` attribute. Without it,
+the check and the frame parsed different strings, and in a parser that follows
+the HTML standard a crafted page kept a live `preconnect` and a live link.
+Chromium 158 showed neither for that page. A page checked
 without that doctype is parsed in quirks mode, where a `<table>` does not close
 an open `<p>`, and a crafted page then kept a live `preconnect` and a live link.
 

@@ -11,7 +11,7 @@ research: []
 decisions: [2026-07-20-the-preview-is-the-viewer]
 conventions: [zod-single-source, highlight-what-matched, never-hide-a-control, one-descriptor-one-wrapper-one-guard, share-the-invariant, interaction-token, affordances-adjacent, bundled-never-cdn]
 shipped: null
-updated: 2026-08-17
+updated: 2026-12-18
 ---
 
 # Preview parity — the preview is the viewer, not a glance
