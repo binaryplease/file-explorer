@@ -24,6 +24,8 @@ beforeAll(async () => {
     join(servedRoot, 'evil.svg'),
     '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>',
   )
+  await writeFile(join(servedRoot, 'evil.htm'), '<script>1</script>')
+  await writeFile(join(servedRoot, 'EVIL-UPPER.HTML'), '<script>1</script>')
   // A one-pixel GIF: the preview panel's happy path, and the load that must
   // keep working after the hardening.
   await writeFile(
@@ -77,6 +79,21 @@ describe('GET /api/fs/raw hardening', () => {
     // Still the real bytes, unmodified: this is a byte-serving endpoint.
     expect(await response.text()).toContain('<script>')
   })
+
+  // The panel renders these files as pages, from the preview response. The raw
+  // URL must not become a second way to do that: opened in the address bar, it
+  // downloads (docs/requirements/017-rendered-html-preview.md).
+  test.each(['evil.html', 'evil.htm', 'EVIL-UPPER.HTML'])(
+    'downloads %s when it is opened directly',
+    async (pageName) => {
+      const response = await requestRaw(pageName)
+
+      expect(response.status).toBe(200)
+      expect(response.headers.get('Content-Disposition')).toStartWith('attachment;')
+      expect(response.headers.get('X-Content-Type-Options')).toBe('nosniff')
+      expect(response.headers.get('Content-Security-Policy')).toBe("sandbox; default-src 'none'")
+    },
+  )
 
   test('applies the same hardening to SVG', async () => {
     const response = await requestRaw('evil.svg')

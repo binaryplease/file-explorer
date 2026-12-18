@@ -2,21 +2,57 @@
 id: 017-rendered-html-preview
 title: An HTML page previews as a rendered page, isolated from the explorer's origin
 summary: "Selecting an `.html`/`.htm` file shows the page rendered in the preview panel, with its source one toggle away; the page runs no script, loads nothing from the network, and has no access to the explorer's origin, and it never delays the listing or search."
-status: planned
+status: shipped
 rank: 17
 tags: [preview, client, security]
 blocks: []
 blocked_by: []
 research: []
-decisions: [2026-07-20-the-preview-is-the-viewer, 2026-07-20-the-origin-is-the-security-boundary]
+decisions: [2026-07-20-the-preview-is-the-viewer, 2026-07-20-the-origin-is-the-security-boundary, 2026-12-18-a-previewed-page-is-isolated-on-the-client]
 conventions: [never-hide-a-control, affordances-adjacent, share-the-invariant, descriptive-names]
-shipped: null
-updated: 2026-11-16
+shipped: 2026-12-18
+updated: 2026-12-18
 ---
 
 # An HTML page previews as a rendered page, isolated from the explorer's origin
 
 ## Current behaviour
+
+**Shipped 2026-12-18.** Selecting an `.html` or `.htm` file shows the rendered
+page. The `rendered` switch in the preview header turns it into highlighted
+source, and the same stored setting governs markdown.
+
+- **`src/lib/isolatedPage.ts`** builds the frame's `srcdoc` from the text of the
+  preview response. It removes scripts, `<link>`, `<base>`, `meta[http-equiv]`
+  and every link, form and embed target, and it puts a `default-src 'none'`
+  policy ahead of the page. The threat and the layers are stated there and in
+  [the isolation decision](../decisions/2026-12-18-a-previewed-page-is-isolated-on-the-client.md).
+- **`src/components/RenderedPagePreview.tsx`** mounts it in an `<iframe
+  sandbox="">` and reports to the panel when the page takes or returns the
+  keyboard.
+- **The server is unchanged.** The raw endpoint still serves `.html` and `.htm`
+  as an attachment, and the route tests now cover both and an upper-case
+  extension.
+- **The page is rendered from the preview window** (1 MiB / 4 000 lines), the
+  same read as the source view. A longer file shows the truncation banner above
+  the page, with its **load whole file** button (8 MiB / 40 000 lines).
+
+Verified in Chromium 158 against a production build, with a page carrying every
+element named under "Done when", plus `preconnect`, a meta refresh, a nested
+frame, CSS imports and inline event handlers. The page sent no request on load
+or after its links and submit button were clicked. The same page opened without
+isolation made 12 requests. The core checks, including focus, also passed in
+Firefox 160.
+
+Limits:
+
+- While the page holds the keyboard, `ctrl/cmd-←` does not reach the explorer. A
+  click on the tree returns the keyboard.
+- Links to a fragment inside the page are inert too.
+- The file is decoded as UTF-8 whatever charset it declares, as in the source
+  view.
+
+## Behaviour before this record
 
 An `.html` or `.htm` file previews as source text. The shared language detector
 maps both extensions to `html` (`shared/language.ts:47-48`), so the server
@@ -106,9 +142,9 @@ click on a tree row makes the arrow keys move the tree selection again.
 ## Note
 
 - The preview reads a bounded window (1 MiB / 4 000 lines,
-  [002](002-preview-parity.md)). Today a page larger than that window shows as
-  truncated source; whether the rendered view takes the window or the whole file
-  is a builder's default, and the truncation notice must stay honest either way.
+  [002](002-preview-parity.md)). Whether the rendered view takes the window or
+  the whole file was left to the builder; it takes the window, and the truncation
+  notice describes that read.
 - `.xhtml` and `.svg` are not mapped to `html` today and are not covered here.
   An opt-in for script in an opaque origin, or for sibling resources, would be a
   later record, each with its own threat statement.

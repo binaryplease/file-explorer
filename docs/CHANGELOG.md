@@ -14,6 +14,17 @@ break that check for the sake of a filename convention.
 
 ## Unreleased
 
+- **An HTML file previews as a rendered page.** Selecting an `.html` or `.htm`
+  file shows the page in the preview panel. The `rendered` switch in the panel
+  header shows its highlighted source instead; it is the switch markdown already
+  uses, and one stored setting governs both. The page runs no script, loads
+  nothing from the network, and has no access to the explorer's page, storage or
+  API. Its links and forms do nothing when clicked. A page that depends on script
+  or on sibling CSS and image files therefore renders incomplete. The preview
+  reads the first 1 MiB / 4 000 lines, and a longer page shows the truncation
+  banner with **load whole file**. A click inside the page gives it the keyboard
+  and lights the divider; a click on a tree row returns the keyboard to the tree.
+  `GET /api/fs/raw` still serves `.html` as a download.
 - **The preview panel renders images up to 64 MiB.** The ceiling was 12 MiB,
   so a 13 MB photo showed "Image too large to render in the panel — open it to
   view it." instead of the image. `IMAGE_MAX_BYTES` in

@@ -201,7 +201,7 @@ export function App({
     showGitignored,
     showPreview,
     wrapPreview,
-    renderMarkdown,
+    renderMarkdown: renderDocument,
     previewRatio,
   } = viewSettings
   const [searchResult, setSearchResult] = useState<SearchSubtreeResult | null>(null)
@@ -808,7 +808,7 @@ export function App({
     }))
   }, [setViewSettings])
 
-  const toggleRenderMarkdown = useCallback(() => {
+  const toggleRenderDocument = useCallback(() => {
     setViewSettings((previousViewSettings) => ({
       ...previousViewSettings,
       renderMarkdown: !previousViewSettings.renderMarkdown,
@@ -1073,8 +1073,8 @@ export function App({
               width={previewWidth}
               wrapText={wrapPreview}
               onToggleWrap={toggleWrapPreview}
-              renderMarkdown={renderMarkdown}
-              onToggleRenderMarkdown={toggleRenderMarkdown}
+              renderDocument={renderDocument}
+              onToggleRenderDocument={toggleRenderDocument}
               isFullTextRequested={isFullTextRequested}
               onLoadFullText={() => setFullTextPath(previewTargetPath)}
               onFocusChange={setIsPreviewFocused}

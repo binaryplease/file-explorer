@@ -35,6 +35,7 @@ import { formatBytes } from '../lib/format'
 import { HIGHLIGHT_MAX_LINES, tokenizePreviewLines } from '../lib/highlighter'
 import { MATCH_HIGHLIGHT_CLASS } from './FuzzyMatch'
 import { MarkdownPreview } from './MarkdownPreview'
+import { RenderedPagePreview } from './RenderedPagePreview'
 import { ToggleChip } from './ToggleChip'
 
 // A stable empty result for previews that carry no searchable lines, so the
@@ -431,11 +432,11 @@ type PreviewPanelProps = {
   // Soft-wrap the text preview, and the header toggle that flips it.
   wrapText: boolean
   onToggleWrap: () => void
-  // Render a markdown file as formatted markdown (on) or as raw highlighted
-  // source (off), and the header toggle that flips it. Meaningful only for a
-  // markdown text preview; ignored for every other kind.
-  renderMarkdown: boolean
-  onToggleRenderMarkdown: () => void
+  // Show a markdown or HTML file rendered (on) or as raw highlighted source
+  // (off), and the header toggle that flips it. One setting for both kinds;
+  // ignored for every other kind.
+  renderDocument: boolean
+  onToggleRenderDocument: () => void
   // Whether this preview was read under the reader's "load whole file" opt-in,
   // and the request to take it. Owned by App because it keys the fetch.
   isFullTextRequested: boolean
@@ -449,11 +450,22 @@ type PreviewPanelProps = {
   onOpenTreePath: (treePath: string) => void
 }
 
-// A markdown text preview is the one text kind that can render two ways. The
-// server tags it via the shared language detector (shared/language.ts), so the
-// panel reads that single hint rather than re-sniffing the extension.
-function isMarkdownPreview(preview: Preview | null): boolean {
-  return preview !== null && preview.kind === 'text' && preview.language === 'markdown'
+// The text kinds that can render two ways, keyed by the language the server
+// stamps through the shared detector (shared/language.ts), so the panel reads
+// that single hint rather than re-sniffing the extension. Both use the same
+// header switch; only its explanation differs.
+const RENDERED_LANGUAGE_TOGGLE_TITLES = {
+  markdown:
+    'Render this markdown file as formatted document. Off shows the raw source with syntax highlighting.',
+  html:
+    'Render this HTML file as a page. Its scripts, links, forms and external resources are ' +
+    'switched off. Off shows the raw source with syntax highlighting.',
+} as const
+type RenderedLanguage = keyof typeof RENDERED_LANGUAGE_TOGGLE_TITLES
+
+function renderedLanguageOf(preview: Preview | null): RenderedLanguage | null {
+  if (preview === null || preview.kind !== 'text') return null
+  return preview.language === 'markdown' || preview.language === 'html' ? preview.language : null
 }
 
 // The in-document find affordance, on the preview header beside the toggles it
@@ -523,8 +535,8 @@ export function PreviewPanel({
   width,
   wrapText,
   onToggleWrap,
-  renderMarkdown,
-  onToggleRenderMarkdown,
+  renderDocument,
+  onToggleRenderDocument,
   isFullTextRequested,
   onLoadFullText,
   onFocusChange,
@@ -538,18 +550,18 @@ export function PreviewPanel({
   // The served root has no basename of its own; name it by the path it is.
   const headerName = preview !== null && preview.name !== '' ? preview.name : targetPath || '/'
   const descriptor = preview === null ? null : PREVIEW_KIND_DESCRIPTORS[preview.kind]
-  const isMarkdown = isMarkdownPreview(preview)
-  // Rendered markdown mounts the document renderer; raw source (toggle off, or a
-  // non-markdown text file) mounts the line-gutter text renderer that `wrap`
+  const renderedLanguage = renderedLanguageOf(preview)
+  // Rendered markdown or HTML mounts its document renderer; raw source (toggle
+  // off, or any other text file) mounts the line-gutter text renderer that `wrap`
   // governs — so `wrap` only belongs in the header when source is what's shown.
-  const showingRenderedMarkdown = isMarkdown && renderMarkdown
+  const showingRendered = renderedLanguage !== null && renderDocument
 
   // In-document fuzzy search: typing while the preview holds the keyboard filters
   // the source text's words and highlights the matches
   // (`highlight-what-matched`). It is offered
   // only for the source text view — the one surface whose characters this can
-  // decorate — never the rendered-markdown or media kinds.
-  const isSearchableText = preview?.kind === 'text' && !showingRenderedMarkdown
+  // decorate — never a rendered document or the media kinds.
+  const isSearchableText = preview?.kind === 'text' && !showingRendered
   const [documentQuery, setDocumentQuery] = useState('')
   const [activeMatchOrdinal, setActiveMatchOrdinal] = useState(0)
 
@@ -663,19 +675,19 @@ export function PreviewPanel({
         {/* Both preview toggles sit on the region they govern
             (`affordances-adjacent`) — the preview itself — beside the size/kind
             badges, and each rides with the
-            renderer it controls. The markdown render/source switch shows for a
-            markdown file; the wrap switch governs the source-text renderer, so
-            it drops out while rendered markdown is on. */}
-        {isMarkdown && (
+            renderer it controls. The render/source switch shows for a markdown
+            or HTML file; the wrap switch governs the source-text renderer, so it
+            drops out while the rendered document is on. */}
+        {renderedLanguage !== null && (
           <ToggleChip
             label="rendered"
-            isOn={renderMarkdown}
+            isOn={renderDocument}
             compact
-            title="Render this markdown file as formatted document. Off shows the raw source with syntax highlighting."
-            onToggle={onToggleRenderMarkdown}
+            title={RENDERED_LANGUAGE_TOGGLE_TITLES[renderedLanguage]}
+            onToggle={onToggleRenderDocument}
           />
         )}
-        {preview?.kind === 'text' && !showingRenderedMarkdown && (
+        {preview?.kind === 'text' && !showingRendered && (
           <ToggleChip
             label="wrap"
             isOn={wrapText}
@@ -713,6 +725,27 @@ export function PreviewPanel({
           <div className="px-4 py-3 text-xs text-bar-a">{previewError}</div>
         ) : preview === null ? (
           <div className="px-4 py-3 text-xs text-faint">{isLoading ? 'reading…' : 'no selection'}</div>
+        ) : renderedLanguage === 'html' && showingRendered ? (
+          // The page scrolls inside its own frame, so the banner sits above the
+          // frame and is always in view. The page is rendered from the same
+          // bounded read as the source view, which is what the banner describes.
+          <div className="flex h-full flex-col">
+            {preview.isTruncated && (
+              <TruncationBanner
+                preview={preview}
+                isFullTextRequested={isFullTextRequested}
+                isLoading={isLoading}
+                onLoadFullText={onLoadFullText}
+              />
+            )}
+            <RenderedPagePreview
+              key={`${preview.path}:${preview.bytesShown}`}
+              source={preview.lines.map((line) => line.text).join('\n')}
+              name={preview.name}
+              panelRef={scrollRef}
+              onFocusChange={onFocusChange}
+            />
+          </div>
         ) : preview.kind === 'text' ? (
           // One truncation banner for both text renderings — it describes the
           // read, not the renderer, so it sits above whichever one is mounted
@@ -726,7 +759,7 @@ export function PreviewPanel({
                 onLoadFullText={onLoadFullText}
               />
             )}
-            {showingRenderedMarkdown ? (
+            {showingRendered ? (
               <>
                 {/* The document is told which file it is: a relative link in it
                     means nothing without the directory it was written in. The

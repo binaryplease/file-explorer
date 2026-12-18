@@ -167,6 +167,11 @@ check. Confinement is for a genuinely hosted surface serving a subtree that is
 not the user's own — turn it on together with an `EXPLORER_ROOT` worth
 confining to.
 
+**Previewed HTML pages.** An `.html` file renders in the preview panel inside
+sandboxed frames: no script, no network request, no access to the explorer's
+origin, and links and forms that do nothing. The same file's `/api/fs/raw` URL
+still downloads, so it never opens as a document in the explorer's origin.
+
 **Embedding (CORS).** Shipping no CORS headers is the default because the
 same-origin policy is what guards the responses. A host app that mounts this
 explorer's frontend into its own page while running this server as a separate
@@ -197,7 +202,8 @@ operating system's default application on the host machine (via
 `POST /api/fs/open` — this is a local-only, loopback tool, so that's your own
 machine); `/api/fs/raw` still serves raw bytes for download/preview. A **preview
 panel** (`GET /api/fs/preview`, `ctrl/cmd-→` to open) shows the head of the
-selected text file, renders small images, summarizes directories, and marks
+selected text file, renders markdown and HTML files as documents, renders
+images, summarizes directories, and marks
 binary / too-large / empty / unpreviewable entries rather than dumping bytes —
 reads are bounded, so a 40 GB log previews as cheaply as a 4 KB one, and the
 request is deferred past the paint and aborted the moment the selection moves.

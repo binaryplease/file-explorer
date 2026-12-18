@@ -69,7 +69,7 @@
             '';
             outputHashMode = "recursive";
             outputHashAlgo = "sha256";
-            outputHash = "sha256-0GYK9o3LWAIwVrf9zuB3DiodVPay9mVG/oGRxwRe1XQ=";
+            outputHash = "sha256-Ztaf4jWvgITJlAzBkgKu70Ucm5Tn0E708mJvJg5t/xQ=";
           };
 
           file-explorer = pkgs.stdenv.mkDerivation {

@@ -19,10 +19,12 @@ export const ViewSettingsSchema = z.object({
   // the whole line without the panel's horizontal scrollbar; a code reader who
   // wants exact columns turns it off (restoring `whitespace-pre` + h-scroll).
   wrapPreview: z.boolean().default(true),
-  // Render a markdown file's preview as formatted markdown rather than its raw
-  // source. On by default — a `.md` reads as the document it is; a reader who
-  // wants the raw source (and its syntax highlighting) turns it off, restoring
-  // the plain text-preview renderer that every other text file uses.
+  // Render a markdown or HTML file's preview as the document it is rather than
+  // its raw source. On by default; a reader who wants the raw source (and its
+  // syntax highlighting) turns it off, restoring the plain text-preview renderer
+  // that every other text file uses. One setting governs both kinds. The key
+  // predates HTML and keeps its name because it is what browsers have stored:
+  // renaming it would discard a reader's saved choice.
   renderMarkdown: z.boolean().default(true),
   // The tree/preview split, as the fraction of the row's width the preview
   // column takes. `null` means "no dragged preference yet" — the split falls
