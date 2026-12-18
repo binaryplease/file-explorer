@@ -37,6 +37,7 @@ import { MATCH_HIGHLIGHT_CLASS } from './FuzzyMatch'
 import { MarkdownPreview } from './MarkdownPreview'
 import { RenderedPagePreview } from './RenderedPagePreview'
 import { ToggleChip } from './ToggleChip'
+import { WholePagePreview } from './WholePagePreview'
 
 // A stable empty result for previews that carry no searchable lines, so the
 // document-search memo never re-runs on identity churn for non-text kinds.
@@ -726,30 +727,33 @@ export function PreviewPanel({
         ) : preview === null ? (
           <div className="px-4 py-3 text-xs text-faint">{isLoading ? 'reading…' : 'no selection'}</div>
         ) : renderedLanguage === 'html' && showingRendered ? (
-          // The page scrolls inside its own frame, so the banner sits above the
-          // frame and is always in view. The page is rendered from the same
-          // bounded read as the source view, which is what the banner describes.
+          // A page is never rendered from part of its file. When the preview
+          // holds all of it, no second request is needed; otherwise the whole
+          // file is read separately. The truncation banner describes the
+          // preview's bounded read, so it belongs to the source view only.
           <div className="flex h-full flex-col">
-            {preview.isTruncated && (
-              <TruncationBanner
+            {preview.isTruncated ? (
+              <WholePagePreview
+                key={preview.path}
                 preview={preview}
-                isFullTextRequested={isFullTextRequested}
-                isLoading={isLoading}
-                onLoadFullText={onLoadFullText}
+                isSelected={preview.path === targetPath}
+                panelRef={scrollRef}
+                onFocusChange={onFocusChange}
+              />
+            ) : (
+              <RenderedPagePreview
+                key={`${preview.path}:${preview.bytesShown}`}
+                source={preview.lines.map((line) => line.text).join('\n')}
+                name={preview.name}
+                panelRef={scrollRef}
+                onFocusChange={onFocusChange}
               />
             )}
-            <RenderedPagePreview
-              key={`${preview.path}:${preview.bytesShown}`}
-              source={preview.lines.map((line) => line.text).join('\n')}
-              name={preview.name}
-              panelRef={scrollRef}
-              onFocusChange={onFocusChange}
-            />
           </div>
         ) : preview.kind === 'text' ? (
-          // One truncation banner for both text renderings — it describes the
-          // read, not the renderer, so it sits above whichever one is mounted
-          // and stays pinned there while the document scrolls under it.
+          // One truncation banner for source text and rendered markdown — it
+          // describes the read, not the renderer, so it sits above whichever one
+          // is mounted and stays pinned there while the document scrolls under it.
           <>
             {preview.isTruncated && (
               <TruncationBanner

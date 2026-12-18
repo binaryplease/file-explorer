@@ -8,7 +8,7 @@ tags: [preview, client, security]
 blocks: []
 blocked_by: []
 research: []
-decisions: [2026-07-20-the-preview-is-the-viewer, 2026-07-20-the-origin-is-the-security-boundary, 2026-12-18-a-previewed-page-is-isolated-on-the-client]
+decisions: [2026-07-20-the-preview-is-the-viewer, 2026-07-20-the-origin-is-the-security-boundary, 2026-12-18-a-previewed-page-is-isolated-on-the-client, 2026-12-18-a-rendered-page-is-read-whole]
 conventions: [never-hide-a-control, affordances-adjacent, share-the-invariant, descriptive-names]
 shipped: 2026-12-18
 updated: 2026-12-18
@@ -23,7 +23,7 @@ page. The `rendered` switch in the preview header turns it into highlighted
 source, and the same stored setting governs markdown.
 
 - **`src/lib/isolatedPage.ts`** builds the frame's `srcdoc` from the text of the
-  preview response. It removes scripts, `<link>`, `<base>`, `meta[http-equiv]`
+  file. It removes scripts, `<link>`, `<base>`, `meta[http-equiv]`
   and every link, form and embed target, and it puts a `default-src 'none'`
   policy ahead of the page. The threat and the layers are stated there and in
   [the isolation decision](../decisions/2026-12-18-a-previewed-page-is-isolated-on-the-client.md).
@@ -33,9 +33,14 @@ source, and the same stored setting governs markdown.
 - **The server is unchanged.** The raw endpoint still serves `.html` and `.htm`
   as an attachment, and the route tests now cover both and an upper-case
   extension.
-- **The page is rendered from the preview window** (1 MiB / 4 000 lines), the
-  same read as the source view. A longer file shows the truncation banner above
-  the page, with its **load whole file** button (8 MiB / 40 000 lines).
+- **The page is rendered from the whole file**, without a truncation banner and
+  without a click. A file that fits the preview window (1 MiB / 4 000 lines) is
+  rendered from the preview response. For a longer one,
+  `src/components/WholePagePreview.tsx` fetches the file from `GET /api/fs/raw`
+  after the preview has arrived, and aborts that read when the selection moves.
+  A file above 32 MiB is not rendered, and the panel says so. The reasons are in
+  [the whole-page decision](../decisions/2026-12-18-a-rendered-page-is-read-whole.md).
+  The source view keeps the window, its banner and **load whole file**.
 
 Verified in Chromium 158 against a production build, with a page carrying every
 element named under "Done when", plus `preconnect`, a meta refresh, a nested
@@ -46,6 +51,13 @@ isolation made 12 requests. The click and focus checks also passed in Firefox
 frames switched off, because automated clicks do not take effect inside such a
 frame otherwise.
 
+The whole-file read was checked in Chromium 158 against a production build, with
+a 5.8 MB page whose line 313 is one embedded image of 5.7 MB. The page was
+complete about 0.55 s after the selection, with its last line present and no
+banner, and it sent no request. The main thread was held for about 0.12 s of
+that time. With the read held open, an arrow key moved the selection in 3 ms,
+and the page was discarded.
+
 Limits:
 
 - While the page holds the keyboard, `ctrl/cmd-←` does not reach the explorer. A
@@ -53,13 +65,16 @@ Limits:
 - Links to a fragment inside the page are inert too.
 - The file is decoded as UTF-8 whatever charset it declares, as in the source
   view.
-- A tab is rendered as four spaces, as in the source view, so tab-aligned text
-  in a `<pre>` can look different than in a browser.
+- In a file that fits the preview window, a tab is rendered as four spaces, as
+  in the source view, so tab-aligned text in a `<pre>` can look different than in
+  a browser. A longer file keeps its tabs.
 - A small file can block the explorer's tab. The page is parsed on the main
   thread, and the browser's parser recreates unclosed formatting tags in every
   later paragraph. A crafted 5.5 KB file became about 160 000 elements and
-  blocked the tab for 13.7 s in Chromium 158. An ordinary 1 MB page took 0.1 s.
-  Parsing in chunks with an element limit would close this and is not built.
+  blocked the tab for 13.7 s in Chromium 158. An ordinary 1 MB page took 0.1 s,
+  6 MiB of dense table markup 0.8 s, and 32 MiB of it, the largest size rendered,
+  4.4 s. Parsing in chunks with an element limit would close this and is not
+  built.
 - Chromium's autofill service may send Google hashed descriptions of the form
   fields on screen, including those of a previewed page. The browser makes that
   request, and the explorer's own search field triggers it without a preview.
@@ -155,8 +170,8 @@ click on a tree row makes the arrow keys move the tree selection again.
 
 - The preview reads a bounded window (1 MiB / 4 000 lines,
   [002](002-preview-parity.md)). Whether the rendered view takes the window or
-  the whole file was left to the builder; it takes the window, and the truncation
-  notice describes that read.
+  the whole file was left open at first, and the first build took the window. It
+  was settled on 2026-12-18 in favour of the whole file.
 - `.xhtml` and `.svg` are not mapped to `html` today and are not covered here.
   An opt-in for script in an opaque origin, or for sibling resources, would be a
   later record, each with its own threat statement.

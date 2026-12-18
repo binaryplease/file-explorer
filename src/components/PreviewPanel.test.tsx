@@ -93,18 +93,23 @@ describe('an HTML file in the preview panel', () => {
     expect(findToggle('wrap')).toBeDefined()
   })
 
-  test('announces a page that was cut short', () => {
-    const { panelDocument } = renderPanel({
-      preview: {
-        ...htmlPreview,
-        sizeBytes: 5_000,
-        isTruncated: true,
-        truncationReason: 'line-budget',
-      },
-    })
-    expect(panelDocument.querySelector('iframe')).not.toBeNull()
-    expect(panelDocument.querySelector('[role="status"]')!.textContent).toContain('Truncated')
-    expect(panelDocument.querySelector('[role="status"]')!.textContent).toContain('load whole file')
+  test('announces a short read in the source view only', () => {
+    const truncatedPreview: Preview = {
+      ...htmlPreview,
+      sizeBytes: 5_000,
+      isTruncated: true,
+      truncationReason: 'line-budget',
+    }
+    const sourceView = renderPanel({ preview: truncatedPreview, renderDocument: false })
+    const sourceNotice = sourceView.panelDocument.querySelector('[role="status"]')!.textContent
+    expect(sourceNotice).toContain('Truncated')
+    expect(sourceNotice).toContain('load whole file')
+
+    // The rendered view waits for the whole file instead of showing a part.
+    const { panelDocument } = renderPanel({ preview: truncatedPreview })
+    expect(panelDocument.querySelector('[role="status"]')).toBeNull()
+    expect(panelDocument.querySelector('iframe')).toBeNull()
+    expect(panelDocument.body.textContent).toContain('reading…')
   })
 
   test('shows the reason instead of a frame when the read failed', () => {

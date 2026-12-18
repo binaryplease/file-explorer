@@ -1,7 +1,7 @@
 ---
 id: 2026-12-18-a-previewed-page-is-isolated-on-the-client
 title: A previewed HTML page is isolated on the client, in two nested sandboxed frames
-summary: "The rendered HTML preview is built in the browser from the preview response and mounted as `srcdoc` in two nested frames with an empty sandbox and a `default-src 'none'` policy, with link and form targets removed from the markup; no route serves the file as a live document."
+summary: "The rendered HTML preview is built in the browser from the file's text and mounted as `srcdoc` in two nested frames with an empty sandbox and a `default-src 'none'` policy, with link and form targets removed from the markup; no route serves the file as a live document."
 decided: 2026-12-18
 status: accepted
 requirements: [017-rendered-html-preview, 100-loopback-only-service]
@@ -18,10 +18,13 @@ Where is that page document created, and what enforces each of the three?
 
 ## Decided
 
-**The client builds the document.** The panel already holds the file's text from
-`GET /api/fs/preview`. `src/lib/isolatedPage.ts` turns that text into a `srcdoc`
-string, and `RenderedPagePreview` mounts it. The server gains no route, and the
-raw endpoint keeps its attachment headers for `.html`.
+**The client builds the document.** The panel holds the file's text, from
+`GET /api/fs/preview` or, for a file longer than the preview window, from a
+fetch of `GET /api/fs/raw`
+([the whole-page decision](2026-12-18-a-rendered-page-is-read-whole.md)).
+`src/lib/isolatedPage.ts` turns that text into a `srcdoc` string, and
+`RenderedPagePreview` mounts it. The server gains no route, and the raw endpoint
+keeps its attachment headers for `.html`.
 
 **Three mechanisms enforce the isolation**, measured in Chromium 158:
 

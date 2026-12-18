@@ -102,6 +102,26 @@ export async function fetchPreview(options: PreviewRequestOptions): Promise<Prev
   return PreviewSchema.parse(await response.json())
 }
 
+export type PageSourceRequestOptions = {
+  baseUrl: string
+  relativePath: string
+  abortSignal: AbortSignal
+}
+
+// The whole text of an HTML file, for the rendered page. It comes from the raw
+// endpoint because a preview response is bounded and would cut the page. The
+// response's `attachment` disposition applies to navigations only, so a fetch
+// reads the bytes. They are decoded as UTF-8, like a preview.
+export async function fetchPageSource(options: PageSourceRequestOptions): Promise<string> {
+  const { baseUrl, relativePath, abortSignal } = options
+  const response = await fetch(
+    withApiBase(baseUrl, `/api/fs/raw?path=${encodeURIComponent(relativePath)}`),
+    { signal: abortSignal },
+  )
+  if (!response.ok) return parseErrorResponse(response, 'page')
+  return response.text()
+}
+
 export type SearchRequestOptions = {
   baseUrl: string
   relativePath: string

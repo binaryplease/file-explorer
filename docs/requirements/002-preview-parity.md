@@ -60,7 +60,9 @@ are now two budgets instead of one cliff: `PREVIEW_WINDOW_BYTES` 1 MiB /
 600, so ordinary documents and source files arrive whole and no notice ever
 appears), and `PREVIEW_FULL_BYTES` 8 MiB / `PREVIEW_FULL_MAX_LINES` 40 000 for
 the reader's explicit `?fullText=true` opt-in. Browsing the tree never triggers
-the larger read, so a 40 GB log still costs one window.
+the larger read, so a 40 GB log still costs one window. A rendered HTML page is
+the exception: it is read whole, up to 32 MiB
+([017](017-rendered-html-preview.md)).
 
 When a read *is* short, the panel is loud about it and says it in quantities.
 `PreviewSchema` grew `truncationReason` (`'byte-budget'` | `'line-budget'`) and

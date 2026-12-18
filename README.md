@@ -210,7 +210,8 @@ request is deferred past the paint and aborted the moment the selection moves.
 A line is never clipped: the read stops *between* lines (1 MiB / 4000 lines per
 selection), and when it stops short the panel says so loudly — how many bytes
 are missing, what share is on screen, and a **load whole file** button that
-re-reads to a far larger ceiling.
+re-reads to a far larger ceiling. A rendered HTML page is never cut: it is read
+whole, and a file above 32 MiB shows a one-line reason instead of the page.
 Not yet built: git status, directory sizing, broot's computed screen-fit
 openness (R8 — manual expand/collapse kept for now as a deliberate departure).
 [Credits](#credits--broot) below says what came from broot and what did not.

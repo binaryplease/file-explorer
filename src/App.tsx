@@ -214,8 +214,9 @@ export function App({
   const [isPreviewLoading, setIsPreviewLoading] = useState(false)
   // The one file the reader asked to see in full, keyed by path rather than a
   // bare flag: moving the selection therefore drops the opt-in by itself, and
-  // coming back to the same file re-reads the cheap window — the expensive read
-  // is never something the tree can trigger on its own.
+  // coming back to the same file re-reads the cheap window — the tree never
+  // triggers this read on its own. A rendered HTML page is the one exception to
+  // the window: `WholePagePreview` reads that file whole, up to a size limit.
   const [fullTextPath, setFullTextPath] = useState<string | null>(null)
   const [isPreviewFocused, setIsPreviewFocused] = useState(false)
   const searchInputRef = useRef<HTMLInputElement | null>(null)
