@@ -168,8 +168,8 @@ not the user's own — turn it on together with an `EXPLORER_ROOT` worth
 confining to.
 
 **Previewed HTML pages.** An `.html` file renders in the preview panel inside
-sandboxed frames: no script, no network request, no access to the explorer's
-origin, and links and forms that do nothing. The same file's `/api/fs/raw` URL
+sandboxed frames: the page runs no script, makes no network request and has no
+access to the explorer's origin, and its links and forms do nothing. The same file's `/api/fs/raw` URL
 still downloads, so it never opens as a document in the explorer's origin.
 
 **Embedding (CORS).** Shipping no CORS headers is the default because the

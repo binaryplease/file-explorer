@@ -41,8 +41,10 @@ Verified in Chromium 158 against a production build, with a page carrying every
 element named under "Done when", plus `preconnect`, a meta refresh, a nested
 frame, CSS imports and inline event handlers. The page sent no request on load
 or after its links and submit button were clicked. The same page opened without
-isolation made 12 requests. The core checks, including focus, also passed in
-Firefox 160.
+isolation made 12 requests. The click and focus checks also passed in Firefox
+160. The click checks in Chromium ran with its process isolation for sandboxed
+frames switched off, because automated clicks do not take effect inside such a
+frame otherwise.
 
 Limits:
 
@@ -51,6 +53,16 @@ Limits:
 - Links to a fragment inside the page are inert too.
 - The file is decoded as UTF-8 whatever charset it declares, as in the source
   view.
+- A tab is rendered as four spaces, as in the source view, so tab-aligned text
+  in a `<pre>` can look different than in a browser.
+- A small file can block the explorer's tab. The page is parsed on the main
+  thread, and the browser's parser recreates unclosed formatting tags in every
+  later paragraph. A crafted 5.5 KB file became about 160 000 elements and
+  blocked the tab for 13.7 s in Chromium 158. An ordinary 1 MB page took 0.1 s.
+  Parsing in chunks with an element limit would close this and is not built.
+- Chromium's autofill service may send Google hashed descriptions of the form
+  fields on screen, including those of a previewed page. The browser makes that
+  request, and the explorer's own search field triggers it without a preview.
 
 ## Behaviour before this record
 

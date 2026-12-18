@@ -42,6 +42,13 @@ const INERT_LINK_STYLE =
   `<style>:where([${INERT_LINK_ATTRIBUTE}])` +
   '{color:LinkText;text-decoration:underline;cursor:not-allowed}</style>'
 
+// What stands ahead of every byte of the page, so the policy is in force before
+// the page's first element is parsed. The doctype also sets the parsing mode: a
+// `<table>` closes an open `<p>` only outside quirks mode. The page's own
+// doctype and `<head>` tag are ignored after this one, and the attributes of its
+// `<html>` tag are merged into this one.
+const PAGE_FRAME_PREFIX = `<!doctype html><html><head>${POLICY_META}${INERT_LINK_STYLE}`
+
 // White is the canvas a browser gives a page that sets no background. The page
 // is not re-themed, so this is deliberately not a theme token.
 const WRAPPER_STYLE =
@@ -125,19 +132,24 @@ function removeNetworkReach(parsedRoot: Document | DocumentFragment): boolean {
 }
 
 // Writing a parsed page out and parsing it again can yield a different tree, and
-// markup can be crafted so that a link appears only the second time. The frame
-// parses what is returned here, so the result is accepted only once a parse of
-// it finds nothing left to remove.
+// markup can be crafted so that a link appears only the second time. So the
+// result is accepted only once a parse of it finds nothing left to remove. Each
+// pass parses the exact string the frame will parse, prefix included: checking
+// the page without its prefix would check a different tree.
 const MAXIMUM_PARSE_PASSES = 5
 
-function inertPageMarkup(
+function inertPageFrameSource(
   pageSource: string,
   parseHtml: (markup: string) => Document,
 ): string | null {
   let pageMarkup = pageSource
   for (let passNumber = 1; passNumber <= MAXIMUM_PARSE_PASSES; passNumber++) {
-    const parsedPage = parseHtml(pageMarkup)
-    if (!removeNetworkReach(parsedPage)) return pageMarkup
+    const pageFrameSource = PAGE_FRAME_PREFIX + pageMarkup
+    const parsedPage = parseHtml(pageFrameSource)
+    // The prefix's own two elements, always the first in the head.
+    parsedPage.head.firstElementChild?.remove()
+    parsedPage.head.firstElementChild?.remove()
+    if (!removeNetworkReach(parsedPage)) return pageFrameSource
     pageMarkup = parsedPage.documentElement.outerHTML
   }
   return null
@@ -158,11 +170,8 @@ export function isolatedPageFrameSource(
   pageSource: string,
   parseHtml: (markup: string) => Document = parseWithBrowser,
 ): string | null {
-  const pageMarkup = inertPageMarkup(pageSource, parseHtml)
-  if (pageMarkup === null) return null
-  // The policy is written ahead of every byte of the page, so it is in force
-  // before the page's first element is parsed.
-  const pageFrameSource = `<!doctype html>${POLICY_META}${INERT_LINK_STYLE}${pageMarkup}`
+  const pageFrameSource = inertPageFrameSource(pageSource, parseHtml)
+  if (pageFrameSource === null) return null
   return (
     `<!doctype html>${POLICY_META}${WRAPPER_STYLE}` +
     `<iframe sandbox="" title="Page" srcdoc="${escapeAttributeValue(pageFrameSource)}"></iframe>`

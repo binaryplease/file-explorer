@@ -40,12 +40,11 @@ describe('the policy that cuts the page off', () => {
 
   test('opens both the wrapper and the page, ahead of any page markup', () => {
     const policyMeta =
-      `<!doctype html><meta http-equiv="Content-Security-Policy" ` +
-      `content="${PAGE_CONTENT_POLICY}">`
+      `<meta http-equiv="Content-Security-Policy" content="${PAGE_CONTENT_POLICY}">`
     const { wrapperSource, pageFrameSource } = renderFrames('<html><head></head><p>text</p></html>')
 
-    expect(wrapperSource).toStartWith(policyMeta)
-    expect(pageFrameSource).toStartWith(policyMeta)
+    expect(wrapperSource).toStartWith(`<!doctype html>${policyMeta}`)
+    expect(pageFrameSource).toStartWith(`<!doctype html><html><head>${policyMeta}`)
   })
 
   test('puts the page in a frame with an empty sandbox', () => {
@@ -148,6 +147,30 @@ describe('markup that changes when it is parsed again', () => {
     expect(parsedMarkups).toHaveLength(3)
     expect(frameSource).toContain('>x</a>')
     expect(frameSource).not.toContain('/revealed')
+  })
+
+  // The check is only worth something for the tree it looked at. Without the
+  // doctype, `DOMParser` uses quirks mode and the frame does not, and the first
+  // page here keeps a live preconnect and a live link in a browser.
+  test.each([
+    '<math><mtext><p><table></table><mglyph><style><p>' +
+      '<link rel="preconnect" href="https://host.example">' +
+      '<a href="https://host.example/">click</a></p></style>',
+    '<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 3.2 Final//EN"><a href="/link">x</a>',
+    '<!doctype html><a href="/link">x</a>',
+    '<p>nothing to remove</p>',
+  ])('is checked as the exact document the frame parses: %s', (pageSource) => {
+    const parsedMarkups: string[] = []
+    const wrapperSource = isolatedPageFrameSource(pageSource, (markup) => {
+      parsedMarkups.push(markup)
+      return parseHtml(markup)
+    })!
+    for (const parsedMarkup of parsedMarkups) {
+      expect(parsedMarkup).toStartWith('<!doctype html><html><head><meta http-equiv=')
+    }
+    expect(parsedMarkups.at(-1)).toBe(
+      parseHtml(wrapperSource).querySelector('iframe')!.getAttribute('srcdoc')!,
+    )
   })
 
   test('is refused when it never settles', () => {
